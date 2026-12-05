@@ -56,10 +56,16 @@ certified security product.
   dispatchable for debugging). `Stopped` is written to the manifest only on
   clean shutdown. Kinds whose `api` list does not include `init` skip the
   call and start `Running` directly.
-- **Plugin evaluators.** Each `KindNode` carries an `Evaluator` field
-  (default: `Extism`). Only `Extism` is implemented; `Native`, `Bash`, and
-  `Lua` are reserved for future use. `load()` returns `Err` if asked to load
-  a kind with an unsupported evaluator.
+- **Plugin evaluators: Extism, kept for its guest ABI.** Each `KindNode`
+  carries an `Evaluator` field (default: `Extism`). Only `Extism` is
+  implemented; `Native`, `Bash`, and `Lua` are reserved for future use.
+  `load()` returns `Err` if asked to load a kind with an unsupported
+  evaluator. Extism is not kept for its runtime features (HTTP, vars, and
+  manifest registries are unused and its default features are disabled); it
+  is kept because its guest ABI and PDK ecosystem let users write their own
+  kinds in Rust, Python, Go, JavaScript/TypeScript, C/C++, Zig, Java, and
+  other languages. A bespoke ABI would push that work onto plugin authors and
+  require this project to maintain its own PDKs.
 - **Manifest is the source of truth; ACLs are derivatives.**
   `/grp/owners` (an entry in `manifest.grp`) is the authoritative owners list.
   The in-memory root `AclMap` and stats are derived from it and must be

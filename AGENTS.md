@@ -70,10 +70,20 @@ A minimal status HTTP server runs on `127.0.0.1:5003` (configurable).
   `RuntimeManifest.entities` just like Extism entities, and statefulness must be
   derived from the referenced `KindNode` (`KindNode::plugin_kind()`), never from
   hardcoded knowledge about a specific native actor such as `#scheduler`.
-- **Plugin evaluator.** Each `KindNode` carries an `Evaluator` field (default:
-  `Extism`). Only `Extism` is implemented; `Native`, `Bash`, and `Lua` are
-  reserved for future use. `load()` returns `Err` if asked to load a kind with
-  an unsupported evaluator.
+- **Plugin evaluator: Extism, kept for its guest ABI.** Each `KindNode`
+  carries an `Evaluator` field (default: `Extism`). Only `Extism` is
+  implemented; `Native`, `Bash`, and `Lua` are reserved for future use.
+  `load()` returns `Err` if asked to load a kind with an unsupported
+  evaluator. Extism is kept **for its guest ABI and PDK ecosystem**, not for
+  its runtime conveniences: the entity contract is two byte-oriented exports
+  (`on_message` and `on_signal`) plus opt-in host functions, and official PDKs
+  let ordinary users write their own kinds in Rust, Python, Go,
+  JavaScript/TypeScript, C/C++, Zig, Java, and other languages. Extism's HTTP
+  client, variable store, and manifest URL/filesystem registries are unused,
+  so its default features are disabled in `Cargo.toml`. Replacing Extism with
+  a bespoke ABI would move that work onto plugin authors and require this
+  project to invent, document, and maintain its own PDKs. Do not remove
+  Extism without a concrete plugin-ecosystem migration plan.
 - **ACL groups via the manifest `grp` registry.** Groups in `AclMap`s use the
   flat `+<name>` principal syntax (e.g. `+gurus`, `+owners`) — no nested path,
   no `#fragment`. `<name>` is looked up directly in `manifest.grp` (CRUD-

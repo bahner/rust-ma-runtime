@@ -15,7 +15,15 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 ciborium = "0.2"
 cid = "0.11"
 clap = { version = "4", features = ["derive"] }
-extism = "1"
+# Extism is kept deliberately for its guest ABI and PDK ecosystem: it is what
+# lets users write their own kinds in Rust, Python, Go, JavaScript, and other
+# languages instead of targeting a bespoke Ma ABI that this project would have
+# to invent, document, and maintain. Its default features enable an HTTP client
+# and a manifest URL/filesystem registry, neither of which this runtime uses:
+# Wasm bytes are loaded directly via `Wasm::data`, and every host function is
+# provided here. Keep only the wasmtime default feature set so the engine
+# behaves as before.
+extism = { version = "1", default-features = false, features = ["wasmtime-default-features"] }
 fluent = "0.17"
 blake3 = "1"
 libp2p-identity = "0.3"
@@ -36,9 +44,15 @@ unic-langid = "0.9"
 # Keep in lockstep with `extism`: we pass a `wasmtime::Config` into
 # `extism::PluginBuilder::with_wasmtime_config`, so both crates must resolve
 # to the same wasmtime version. `extism 1.41` (current latest) requires
-# wasmtime ^49, so this direct dependency matches it — do not move to 50
-# or 51 until extism ships a release based on a newer wasmtime. Never go
-# below 49.0.7, which fixes RUSTSEC-2026-0566 through RUSTSEC-2026-0587.
+# wasmtime ^49, so this direct dependency matches it — do not move to 50 or 51
+# until extism ships a release based on a newer wasmtime.
+#
+# SECURITY: 49.0.7 is affected by RUSTSEC-2026-0634 and RUSTSEC-2026-0637
+# (both critical, Cranelift) plus other 2026-12-04 advisories. Patched lines
+# are 48.0.11, 50.0.4, and 51.0.1; 49.x has no patched release. The Winch
+# workaround is unavailable because wasmtime-internal-winch 49.0.7 was never
+# published. Resolve by upgrading extism to a release on a patched Wasmtime
+# line (or a tested fork) as soon as one exists. Do not treat 49.0.7 as safe.
 wasmtime = "49.0.7"
 zeroize = "1"
 
