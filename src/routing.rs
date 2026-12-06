@@ -1,5 +1,7 @@
 use ma_core::Did;
 
+use crate::plugin::EntityRegistry;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetRoute {
     LocalFragment(String),
@@ -35,13 +37,110 @@ pub fn local_actor_url(our_did: &str, fragment: &str) -> String {
     format!("{}#{fragment}", local_base_did(our_did))
 }
 
+/// Resolve a virtual member fragment to the loaded entity that owns its
+/// routing prefix. Exact entity fragments are resolved by the caller before
+/// this is consulted, so this only considers routed prefixes.
+///
+/// The longest matching prefix wins. Ties are broken deterministically by
+/// entity name; duplicate prefixes are an operator error and should be
+/// reported at load time.
+pub async fn resolve_routed_owner(registry: &EntityRegistry, fragment: &str) -> Option<String> {
+    let entities = registry.read().await;
+    longest_prefix_match(
+        entities.iter().filter_map(|(name, entity)| {
+            entity
+                .routing_prefix()
+                .map(|prefix| (prefix, name.as_str()))
+        }),
+        fragment,
+    )
+    .map(ToOwned::to_owned)
+}
+
+/// Pure longest-prefix match over `(prefix, owner)` pairs.
+fn longest_prefix_match<'a>(
+    routes: impl Iterator<Item = (&'a str, &'a str)>,
+    fragment: &str,
+) -> Option<&'a str> {
+    let mut best: Option<(&str, &str)> = None;
+    for (prefix, name) in routes {
+        if !fragment.starts_with(prefix) {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((best_prefix, best_name)) => {
+                prefix.len() > best_prefix.len()
+                    || (prefix.len() == best_prefix.len() && name < best_name)
+            }
+        };
+        if better {
+            best = Some((prefix, name));
+        }
+    }
+    best.map(|(_, name)| name)
+}
+
+/// Resolve the effective sender for an outbound plugin envelope.
+///
+/// `caller` is the plugin's own entity fragment. `requested` is the optional
+/// sender fragment supplied by the plugin (for a virtual member). A plugin may
+/// send as itself, or as any member routed to itself; anything else is rejected.
+pub async fn resolve_sender(
+    registry: &EntityRegistry,
+    caller: &str,
+    requested: Option<&str>,
+) -> Option<String> {
+    let Some(sender) = requested else {
+        return Some(caller.to_string());
+    };
+    if sender == caller {
+        return Some(caller.to_string());
+    }
+    match resolve_routed_owner(registry, sender).await {
+        Some(owner) if owner == caller => Some(sender.to_string()),
+        _ => None,
+    }
+}
+
 fn local_base_did(our_did: &str) -> String {
     Did::try_from(our_did).map_or_else(|_| our_did.trim().to_string(), |did| did.base_id())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_target, local_actor_url, local_target_fragment, TargetRoute};
+    use super::{
+        classify_target, local_actor_url, local_target_fragment, longest_prefix_match,
+        resolve_routed_owner, resolve_sender, TargetRoute,
+    };
+
+    #[test]
+    fn longest_prefix_match_prefers_more_specific_prefix() {
+        let routes = [("gold-", "gold"), ("gold-special-", "special")];
+        assert_eq!(
+            longest_prefix_match(routes.into_iter(), "gold-special-123"),
+            Some("special")
+        );
+        assert_eq!(
+            longest_prefix_match(routes.into_iter(), "gold-123"),
+            Some("gold")
+        );
+    }
+
+    #[test]
+    fn longest_prefix_match_ignores_non_matching_fragments() {
+        let routes = [("gold-", "gold")];
+        assert_eq!(longest_prefix_match(routes.into_iter(), "silver-1"), None);
+    }
+
+    #[test]
+    fn longest_prefix_match_breaks_ties_by_owner_name() {
+        let routes = [("bit-", "zebra"), ("bit-", "alpha")];
+        assert_eq!(
+            longest_prefix_match(routes.into_iter(), "bit-1"),
+            Some("alpha")
+        );
+    }
 
     fn test_did(seed: u8) -> String {
         format!(
@@ -96,6 +195,75 @@ mod tests {
         assert_eq!(
             local_actor_url(&format!("{local}#root"), "room"),
             format!("{local}#room")
+        );
+    }
+
+    #[tokio::test]
+    async fn resolves_routed_owner_and_validates_member_sender() {
+        use crate::entity::{EntityNode, Evaluator, KindNode};
+        use crate::plugin::{new_entity_registry, DispatchResult, EntityPlugin, NativeActor};
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+
+        let mut attributes = BTreeMap::new();
+        attributes.insert("routing".to_string(), serde_json::json!("gold-"));
+        let kind = KindNode {
+            protocol: "/ma/test/gold/0.0.1".to_string(),
+            cid: None,
+            kind_type: Evaluator::Native,
+            behaviour: None,
+            behaviour_chain: Vec::new(),
+            host_functions: Vec::new(),
+            attributes,
+            extends: None,
+        };
+        let node = EntityNode {
+            kind: kind.protocol.clone(),
+            behaviour: None,
+            acl: "open".to_string(),
+            state: None,
+            parent: None,
+            label: None,
+            attributes: BTreeMap::new(),
+            init: None,
+            initialised: true,
+            reload_error: None,
+        };
+        let actor = NativeActor::new(|_| {
+            Ok(DispatchResult {
+                output: Vec::new(),
+                pending_state: None,
+                create_requests: Vec::new(),
+                delete_requests: Vec::new(),
+                behaviour_requests: Vec::new(),
+            })
+        });
+        let (plugin, _) = EntityPlugin::new_native("bank", &node, &kind, actor, Vec::new(), None)
+            .expect("native plugin");
+        let registry = new_entity_registry();
+        registry
+            .write()
+            .await
+            .insert("bank".to_string(), Arc::new(plugin));
+
+        assert_eq!(
+            resolve_routed_owner(&registry, "gold-123").await.as_deref(),
+            Some("bank")
+        );
+        assert_eq!(resolve_routed_owner(&registry, "silver-123").await, None);
+        assert_eq!(
+            resolve_sender(&registry, "bank", Some("gold-123"))
+                .await
+                .as_deref(),
+            Some("gold-123")
+        );
+        assert_eq!(
+            resolve_sender(&registry, "bank", Some("silver-123")).await,
+            None
+        );
+        assert_eq!(
+            resolve_sender(&registry, "bank", None).await.as_deref(),
+            Some("bank")
         );
     }
 }

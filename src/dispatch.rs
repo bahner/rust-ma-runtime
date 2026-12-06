@@ -198,6 +198,15 @@ pub async fn dispatch_actor_message(message: &ma_core::Message, ctx: &DispatchCt
             return handle_root_publish(message, ctx, &owners).await;
         }
         let entity = ctx.entity_registry.read().await.get(&fragment).cloned();
+        let entity = match entity {
+            Some(entity) => Some(entity),
+            None => {
+                match crate::routing::resolve_routed_owner(&ctx.entity_registry, &fragment).await {
+                    Some(owner) => ctx.entity_registry.read().await.get(&owner).cloned(),
+                    None => None,
+                }
+            }
+        };
         return if let Some(entity) = entity {
             match dispatch_entity_message(message, term, entity, ctx).await {
                 Ok(reply) => {
@@ -503,6 +512,7 @@ fn report_create_init_error(req: &CreateEntityRequest, ctx: &DispatchCtx) {
             message_type: None,
             content: err_content,
             reply_to: None,
+            sender: None,
         },
     );
 }
@@ -740,13 +750,13 @@ mod tests {
     use crate::acl::{new_acl_cache, new_group_cache, AclMap, CapabilityEntry};
     use crate::entity::{new_kind_registry, EntityNode, Evaluator, KindNode, RuntimeManifest};
     use crate::manifest::ManifestWriter;
-    use crate::plugin::new_entity_registry;
+    use crate::plugin::{new_entity_registry, DispatchResult, EntityPlugin, NativeActor};
     use crate::schedule::SchedulerCtx;
     use crate::scheduler_actor;
     use crate::status::Stats;
     use crate::testkubo::MockKubo;
 
-    use super::{dispatch_entity_message, term_verb};
+    use super::{dispatch_actor_message, dispatch_entity_message, term_verb};
 
     #[test]
     fn term_verb_extracts_text_atom_and_array_head() {
@@ -940,6 +950,93 @@ mod tests {
             sender_did,
             sender_signing,
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dispatch_routes_virtual_fragment_to_routing_host() {
+        let fixture = build_scheduler_help_fixture().await;
+
+        let mut kind_attributes = BTreeMap::new();
+        kind_attributes.insert("routing".to_string(), serde_json::json!("gold-"));
+        let kind = KindNode {
+            protocol: "/ma/test/bank/0.0.1".to_string(),
+            cid: None,
+            kind_type: Evaluator::Native,
+            behaviour: None,
+            behaviour_chain: Vec::new(),
+            host_functions: Vec::new(),
+            attributes: kind_attributes,
+            extends: None,
+        };
+        fixture
+            .ctx
+            .kind_registry
+            .write()
+            .await
+            .insert(kind.protocol.clone(), Arc::new(kind.clone()));
+
+        let node = EntityNode {
+            kind: kind.protocol.clone(),
+            behaviour: None,
+            acl: "open".to_string(),
+            state: None,
+            parent: None,
+            label: None,
+            attributes: BTreeMap::new(),
+            init: None,
+            initialised: true,
+            reload_error: None,
+        };
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen_actor = Arc::clone(&seen);
+        let actor = NativeActor::new(move |input| {
+            seen_actor.lock().unwrap().push(input.msg.to.clone());
+            Ok(DispatchResult {
+                output: Vec::new(),
+                pending_state: None,
+                create_requests: Vec::new(),
+                delete_requests: Vec::new(),
+                behaviour_requests: Vec::new(),
+            })
+        });
+        let (bank, _) =
+            EntityPlugin::new_native("bank", &node, &kind, actor, Vec::new(), None).unwrap();
+        fixture
+            .ctx
+            .entity_registry
+            .write()
+            .await
+            .insert("bank".to_string(), Arc::new(bank));
+
+        let mut open_acl = AclMap::new();
+        open_acl.insert("*".to_string(), CapabilityEntry::from_caps(["*"]));
+        fixture
+            .ctx
+            .acl_cache
+            .write()
+            .await
+            .insert("acls.open".to_string(), open_acl);
+
+        let mut payload = Vec::new();
+        ciborium::ser::into_writer(&ciborium::Value::Text(":name?".to_string()), &mut payload)
+            .unwrap();
+        let target = format!("{}#gold-123", fixture.runtime_did.base_id());
+        let incoming = ma_core::Message::new(
+            fixture.sender_did.base_id(),
+            target.clone(),
+            ma_core::MESSAGE_TYPE_MESSAGE,
+            ma_core::CONTENT_TYPE_TERM,
+            &payload,
+            &fixture.sender_signing,
+        )
+        .unwrap();
+
+        dispatch_actor_message(&incoming, &fixture.ctx)
+            .await
+            .unwrap();
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.as_slice(), std::slice::from_ref(&target));
     }
 
     #[tokio::test(flavor = "multi_thread")]

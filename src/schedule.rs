@@ -375,7 +375,9 @@ pub fn parse_duration(s: &str) -> Result<Duration> {
 
 /// Call an entity plugin on schedule, bypassing all ACL checks.
 ///
-/// - Outbound envelopes from the call are silently dropped.
+/// - Outbound messages are sent normally. Replies are addressed back to
+///   `#scheduler`, which ignores correlated replies (`reply_to` set) as
+///   acknowledgements rather than schedule registrations.
 /// - State changes via `ma_set_state` are persisted to IPFS.
 pub async fn dispatch_scheduled(
     ctx: &SchedulerCtx,
@@ -384,6 +386,13 @@ pub async fn dispatch_scheduled(
     content: &[u8],
 ) {
     let plugin = ctx.entity_registry.read().await.get(fragment).cloned();
+    let plugin = match plugin {
+        Some(plugin) => Some(plugin),
+        None => match crate::routing::resolve_routed_owner(&ctx.entity_registry, fragment).await {
+            Some(owner) => ctx.entity_registry.read().await.get(&owner).cloned(),
+            None => None,
+        },
+    };
     let Some(plugin) = plugin else {
         warn!(fragment = %fragment, "{}", crate::i18n::t("schedule-entity-not-found"));
         return;

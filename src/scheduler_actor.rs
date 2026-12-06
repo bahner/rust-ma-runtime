@@ -73,6 +73,15 @@ pub fn native_actor(
     let schedule_registry = ScheduleRegistry::new();
     let signal_schedule_registry = schedule_registry.clone();
     NativeActor::new(move |input: &CastInput| -> Result<DispatchResult> {
+        // A scheduled dispatch is a cast with no `reply_to`. Any correlated
+        // reply arriving here is an actor acknowledging a scheduled verb, not
+        // a schedule registration. Successful replies are dropped; errors and
+        // unexpected replies are logged so a failing recurring job is visible.
+        if let Some(reply_to) = input.msg.reply_to.as_deref() {
+            log_scheduled_reply(input, &schedule_registry, reply_to);
+            return Ok(noop_dispatch_result());
+        }
+
         let term: CborValue = ciborium::de::from_reader(input.msg.content.as_slice())
             .map_err(|e| anyhow!("scheduler: invalid CBOR in message: {e}"))?;
 
@@ -265,6 +274,126 @@ impl ScheduleRegistry {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
     }
+}
+
+const fn noop_dispatch_result() -> DispatchResult {
+    DispatchResult {
+        output: Vec::new(),
+        pending_state: None,
+        create_requests: vec![],
+        delete_requests: vec![],
+        behaviour_requests: vec![],
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ScheduledReplyOutcome {
+    Ok,
+    Error {
+        error: String,
+        schedules: Vec<String>,
+    },
+    Unexpected {
+        verb: Option<String>,
+        schedules: Vec<String>,
+    },
+    Invalid,
+}
+
+/// Log a correlated reply from a scheduled verb. `:ok` replies are normal
+/// acknowledgements and are silently discarded. `:error` replies and anything
+/// unexpected are logged with the sender's registered schedule names so an
+/// administrator can identify and fix or remove a failing recurring job.
+fn log_scheduled_reply(
+    input: &CastInput,
+    registry: &ScheduleRegistry,
+    reply_to: &str,
+) -> ScheduledReplyOutcome {
+    let content = input.msg.content.as_slice();
+    let term: CborValue = match ciborium::de::from_reader(content) {
+        Ok(term) => term,
+        Err(error) => {
+            warn!(
+                from = %input.msg.from,
+                reply_to = %reply_to,
+                content_len = content.len(),
+                error = %error,
+                "{}",
+                crate::i18n::t("scheduled-dispatch-error")
+            );
+            return ScheduledReplyOutcome::Invalid;
+        }
+    };
+
+    match scheduled_reply_head(&term) {
+        Some(":ok") => ScheduledReplyOutcome::Ok,
+        Some(":error") => {
+            let error = scheduled_reply_error_message(&term);
+            let schedules = schedules_for_owner(registry, &input.msg.from);
+            warn!(
+                from = %input.msg.from,
+                reply_to = %reply_to,
+                schedules = ?schedules,
+                error = %error,
+                "{}",
+                crate::i18n::t("scheduled-dispatch-error")
+            );
+            ScheduledReplyOutcome::Error { error, schedules }
+        }
+        other => {
+            let verb = other.map(str::to_string);
+            let schedules = schedules_for_owner(registry, &input.msg.from);
+            warn!(
+                from = %input.msg.from,
+                reply_to = %reply_to,
+                verb = ?verb,
+                content_len = content.len(),
+                schedules = ?schedules,
+                "{}",
+                crate::i18n::t("scheduled-dispatch-error")
+            );
+            ScheduledReplyOutcome::Unexpected { verb, schedules }
+        }
+    }
+}
+
+fn scheduled_reply_head(term: &CborValue) -> Option<&str> {
+    match term {
+        CborValue::Text(head) => Some(head),
+        CborValue::Array(items) => match items.first() {
+            Some(CborValue::Text(head)) => Some(head),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn scheduled_reply_error_message(term: &CborValue) -> String {
+    let parts: Vec<String> = match term {
+        CborValue::Array(items) => items.iter().skip(1).map(cbor_text_or_debug).collect(),
+        _ => Vec::new(),
+    };
+    if parts.is_empty() {
+        "<error reply without a message>".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn cbor_text_or_debug(value: &CborValue) -> String {
+    match value {
+        CborValue::Text(text) => text.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn schedules_for_owner(registry: &ScheduleRegistry, owner: &str) -> Vec<String> {
+    registry
+        .snapshot()
+        .into_iter()
+        .filter(|record| record.owner == owner)
+        .map(|record| record.name)
+        .collect()
 }
 
 fn dispatch_result(value: &CborValue, what: &str) -> Result<DispatchResult> {
@@ -596,13 +725,20 @@ fn encode_call(call: &CborValue) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
     use super::{
-        encode_call, is_verb_request, list_dispatch_result, parse_schedule_request,
-        schedule_call_value, scheduler_help_text, RegistrationCommit, ScheduleRecord,
-        ScheduleRegistry,
+        encode_call, is_verb_request, list_dispatch_result, log_scheduled_reply, native_actor,
+        parse_schedule_request, schedule_call_value, scheduler_help_text, RegistrationCommit,
+        ScheduleRecord, ScheduleRegistry, ScheduledReplyOutcome, SCHEDULER_KIND,
     };
-    use crate::schedule::ScheduleRequest;
+    use crate::entity::{CastInput, EntityNode, Evaluator, KindNode, PluginMsg};
+    use crate::plugin::{new_entity_registry, EntityPlugin};
+    use crate::schedule::{ScheduleRequest, SchedulerCtx};
     use ciborium::Value as CborValue;
+    use tokio_cron_scheduler::JobScheduler;
+    use tracing_test::traced_test;
 
     fn text(s: &str) -> CborValue {
         CborValue::Text(s.to_string())
@@ -921,5 +1057,118 @@ mod tests {
             decoded,
             CborValue::Array(vec![text(":ok"), CborValue::Array(vec![])])
         );
+    }
+
+    async fn scheduler_plugin() -> Arc<EntityPlugin> {
+        let kind = KindNode {
+            protocol: SCHEDULER_KIND.to_string(),
+            cid: None,
+            kind_type: Evaluator::Native,
+            behaviour: None,
+            behaviour_chain: Vec::new(),
+            host_functions: vec![],
+            attributes: BTreeMap::new(),
+            extends: None,
+        };
+        let node = EntityNode {
+            kind: SCHEDULER_KIND.to_string(),
+            behaviour: None,
+            acl: "scheduler".to_string(),
+            state: None,
+            parent: None,
+            label: None,
+            attributes: BTreeMap::new(),
+            init: None,
+            initialised: true,
+            reload_error: None,
+        };
+        let sched = Arc::new(JobScheduler::new().await.unwrap());
+        let actor = native_actor(
+            sched,
+            SchedulerCtx {
+                entity_registry: new_entity_registry(),
+                manifest_writer: Arc::new(tokio::sync::RwLock::new(None)),
+                kubo_rpc_url: "http://127.0.0.1:9".to_string(),
+                our_did: "did:ma:test".to_string(),
+            },
+        );
+        let (plugin, _) =
+            EntityPlugin::new_native("scheduler", &node, &kind, actor, Vec::new(), None).unwrap();
+        Arc::new(plugin)
+    }
+
+    fn input_with_content(content: &CborValue, reply_to: Option<&str>) -> CastInput {
+        let mut content_bytes = Vec::new();
+        ciborium::ser::into_writer(content, &mut content_bytes).unwrap();
+        CastInput {
+            msg: PluginMsg {
+                id: "reply-1".to_string(),
+                from: "did:ma:test#duckie".to_string(),
+                to: "did:ma:test#scheduler".to_string(),
+                created_at: 0,
+                exp: 0,
+                reply_to: reply_to.map(str::to_string),
+                message_type: "application/vnd.ma.message".to_string(),
+                content_type: "application/vnd.ma.term".to_string(),
+                content: content_bytes,
+            },
+        }
+    }
+
+    #[tokio::test]
+    #[traced_test]
+    async fn correlated_ok_reply_is_ignored() {
+        let plugin = scheduler_plugin().await;
+        let result = plugin
+            .on_message(&input_with_content(&text(":ok"), Some("dispatch-id")))
+            .await
+            .unwrap();
+        assert_eq!(result.output, Vec::<u8>::new());
+        assert!(!logs_contain("scheduled-dispatch-error"));
+    }
+
+    #[test]
+    #[traced_test]
+    fn correlated_error_reply_is_logged() {
+        let content = CborValue::Array(vec![text(":error"), text("quack failed")]);
+        let input = input_with_content(&content, Some("dispatch-id"));
+        let outcome = log_scheduled_reply(&input, &ScheduleRegistry::new(), "dispatch-id");
+        assert_eq!(
+            outcome,
+            ScheduledReplyOutcome::Error {
+                error: "quack failed".to_string(),
+                schedules: Vec::new(),
+            }
+        );
+        assert!(logs_contain("scheduled-dispatch-error"));
+        assert!(logs_contain("from=did:ma:test#duckie"));
+        assert!(logs_contain("error=quack failed"));
+    }
+
+    #[test]
+    #[traced_test]
+    fn unexpected_correlated_reply_is_logged() {
+        let input = input_with_content(&text(":wibble"), Some("dispatch-id"));
+        let outcome = log_scheduled_reply(&input, &ScheduleRegistry::new(), "dispatch-id");
+        assert_eq!(
+            outcome,
+            ScheduledReplyOutcome::Unexpected {
+                verb: Some(":wibble".to_string()),
+                schedules: Vec::new(),
+            }
+        );
+        assert!(logs_contain("scheduled-dispatch-error"));
+    }
+
+    #[tokio::test]
+    async fn malformed_registration_is_still_rejected() {
+        let plugin = scheduler_plugin().await;
+        let Err(error) = plugin
+            .on_message(&input_with_content(&text(":ok"), None))
+            .await
+        else {
+            panic!("a non-reply :ok must not be accepted as a schedule");
+        };
+        assert!(error.to_string().contains("expected CBOR array"));
     }
 }

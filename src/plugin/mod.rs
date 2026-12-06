@@ -259,6 +259,9 @@ pub struct EntityPlugin {
     pub parent: Option<String>,
     /// `true` for compiled-in native entities (e.g. `#scheduler`).
     native: bool,
+    /// Effective routing prefix from `attributes.routing`, if this entity is a
+    /// host for virtual members. See [`crate::routing::resolve_routed_owner`].
+    routing: Option<String>,
     /// True while a background state persist loop is active for this entity.
     state_persist_in_flight: AtomicBool,
     /// Channel to the entity's dedicated worker thread.
@@ -407,6 +410,7 @@ impl EntityPlugin {
     ) -> Result<(Self, Lifecycle)> {
         let fragment = fragment.into();
         let kind = kind_node.plugin_kind();
+        let routing = crate::entity::routing_prefix_for(kind_node, node)?;
         let is_genesis = !node.initialised;
         run_native_lifecycle(&fragment, &actor, is_genesis, init_state, init_payload)?;
 
@@ -424,6 +428,7 @@ impl EntityPlugin {
             acl: node.acl.clone(),
             parent: node.parent.clone(),
             native: true,
+            routing,
             state_persist_in_flight: AtomicBool::new(false),
             tx,
         };
@@ -433,6 +438,11 @@ impl EntityPlugin {
     /// Returns `true` if this plugin is backed by a compiled-in Rust closure.
     pub const fn is_native(&self) -> bool {
         self.native
+    }
+
+    /// Effective routing prefix for virtual members hosted by this entity.
+    pub fn routing_prefix(&self) -> Option<&str> {
+        self.routing.as_deref()
     }
 
     /// Load a Wasm plugin from IPFS, spawn its worker thread, and drive it
@@ -472,6 +482,7 @@ impl EntityPlugin {
         } = args;
         let kind = kind_node.plugin_kind();
         let wasi = kind_node.wasi();
+        let routing = crate::entity::routing_prefix_for(kind_node, node)?;
 
         // Native entities must be registered via new_native(), not load().
         if kind_node.kind_type == Evaluator::Native {
@@ -568,6 +579,7 @@ impl EntityPlugin {
             acl: node.acl.clone(),
             parent: node.parent.clone(),
             native: false,
+            routing,
             state_persist_in_flight: AtomicBool::new(false),
             tx,
         };
@@ -1088,6 +1100,26 @@ mod hostile {
             initialised: false,
             reload_error: None,
         }
+    }
+
+    #[tokio::test]
+    async fn native_entity_exposes_routing_prefix() {
+        let mut kind = native_kind_node();
+        kind.attributes
+            .insert("routing".to_string(), serde_json::json!("gold-"));
+        let actor = NativeActor::new(|_| {
+            Ok(DispatchResult {
+                output: Vec::new(),
+                pending_state: None,
+                create_requests: Vec::new(),
+                delete_requests: Vec::new(),
+                behaviour_requests: Vec::new(),
+            })
+        });
+        let (plugin, _) =
+            EntityPlugin::new_native("bank", &entity_node(), &kind, actor, Vec::new(), None)
+                .expect("native plugin");
+        assert_eq!(plugin.routing_prefix(), Some("gold-"));
     }
 
     fn cast_input(id: &str) -> CastInput {

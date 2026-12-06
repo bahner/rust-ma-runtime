@@ -716,11 +716,23 @@ pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>
 
     let mut loaded = 0usize;
     let mut manifest_updated = false;
+    let mut routing_prefixes: HashMap<String, String> = HashMap::new();
     for (name, link) in manifest.entities.clone() {
         let Some((node, kind_node)) = load_entity_and_kind(&manifest, kubo_url, &name, &link).await
         else {
             continue;
         };
+
+        if let Ok(Some(prefix)) = crate::entity::routing_prefix_for(&kind_node, &node) {
+            if let Some(existing) = routing_prefixes.insert(prefix.clone(), name.clone()) {
+                tracing::warn!(
+                    prefix = %prefix,
+                    first = %existing,
+                    second = %name,
+                    "duplicate routing prefix; the deterministic owner will be used"
+                );
+            }
+        }
 
         let load = LoadEntityArgs {
             name: &name,
