@@ -25,11 +25,11 @@ clap = { version = "4", features = ["derive"] }
 # Wasm bytes are loaded directly via `Wasm::data`, and every host function is
 # provided here. Keep only the wasmtime default feature set so the engine
 # behaves as before.
-extism = { version = "1", default-features = false, features = ["wasmtime-default-features"] }
+extism = { path = "../extism/runtime", default-features = false, features = ["wasmtime-default-features"] }
 fluent = "0.17"
 blake3 = "1"
 libp2p-identity = "0.3"
-ma-core = { version = "^0.16", default-features = false, features = ["config", "kubo", "iroh", "acl"] }
+ma-core = { version = "^0.17", default-features = false, features = ["config", "kubo", "iroh", "acl"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "multipart"] }
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
@@ -47,7 +47,7 @@ unic-langid = "0.9"
 # `extism::PluginBuilder::with_wasmtime_config`, so both crates must resolve
 # to the same wasmtime version.
 #
-# TEST BRANCH: this uses a local Extism fork (see [patch.crates-io]) that
+# TEST BRANCH: this uses the local Extism fork at ../extism/runtime, which
 # raises its wasmtime requirement to 50.0.4. That clears the critical
 # RUSTSEC-2026-0634/-0637 advisories affecting published Extism 1.41.0
 # (wasmtime ^49). Revert to the published crate once upstream ships a release
@@ -58,10 +58,6 @@ zeroize = "1"
 [dev-dependencies]
 tracing-test = "0.2"
 wat = "1"
-
-[patch.crates-io]
-# Test-only: local Extism fork on wasmtime 50.0.4.
-extism = { path = "../extism/runtime" }
 
 [profile.release]
 opt-level = 3
