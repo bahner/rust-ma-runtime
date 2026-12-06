@@ -441,3 +441,31 @@ make run            # run the daemon
 make install        # install binary to $PREFIX/bin (default ~/.local/bin)
 make src/i18n.yaml  # publish i18n/*.ftl to IPFS, embed CIDs into binary
 ```
+
+## Licence
+
+Copyright © 2026 Lars Bahner.
+
+`ma` is licensed under the [GNU Affero General Public License, version 3
+only](https://www.gnu.org/licenses/agpl-3.0.html) (AGPL-3.0-only). See
+[LICENSE](LICENSE).
+
+The daemon offers its Corresponding Source from the status page — a *Source*
+row on `GET /` and a `source` field in `/status.json` — as section 13 requires
+of a modified version offered to users over a network. The URL comes from the
+`repository` field in `Cargo.toml`, so a fork advertises its own source rather
+than upstream.
+
+### Kinds are separate works
+
+Kinds are Wasm modules loaded at runtime through the host ABI documented in
+this repository. They do not link against the runtime's object code and
+communicate only through byte-oriented exported functions and host functions.
+
+As an additional permission under section 7 of the GNU Affero General Public
+License, you may combine this runtime with kinds licensed under terms of your
+choice, and convey the combination without the kinds being subject to the
+AGPL. The AGPL continues to apply to this runtime itself.
+
+Contributions are accepted under the [Contributor Licence Agreement](CLA.md);
+see [CONTRIBUTING.md](CONTRIBUTING.md).

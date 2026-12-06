@@ -20,6 +20,14 @@ use crate::entity::RuntimeManifest;
 
 const OPERATOR_CONFIG_KEY: &str = "operator";
 
+/// Corresponding Source for AGPL section 13. Taken from the `repository` field
+/// in `Cargo.toml`, so a fork advertises its own source rather than upstream's.
+const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
+
+fn source_url() -> Option<&'static str> {
+    (!SOURCE_URL.is_empty()).then_some(SOURCE_URL)
+}
+
 #[derive(Default)]
 pub struct Stats {
     pub our_did: String,
@@ -144,6 +152,10 @@ async fn handle_index(State(state): State<StatusState>) -> impl IntoResponse {
         || "<em>not configured</em>".to_string(),
         |path| format!(r#"<a href="/operator/">/operator/</a> <code>{path}</code>"#),
     );
+    let source_html = source_url().map_or_else(
+        || "<em>not configured</em>".to_string(),
+        |url| format!(r#"<a href="{url}">{url}</a>"#),
+    );
     let process = process_metrics();
     let html = format!(
         r#"<!DOCTYPE html>
@@ -167,6 +179,7 @@ th{{background:#222}}a{{color:#7cf}}.trust-warning{{border:1px solid #d99b32;pad
 <tr><td>Entities</td><td>{entities_html}</td></tr>
 <tr><td>Runtime</td><td>{root_cid_html}</td></tr>
 <tr><td>Operator</td><td>{operator_html}</td></tr>
+<tr><td>Source</td><td>{source_html}</td></tr>
 <tr><td>Owner</td><td>{owner_html}</td></tr>
 <tr><td>Process PID</td><td>{pid}</td></tr>
 <tr><td>Process threads</td><td>{threads}</td></tr>
@@ -231,6 +244,7 @@ async fn handle_status_json(State(state): State<StatusState>) -> impl IntoRespon
         "started_at": started_at,
         "entity_names": entity_names,
         "runtime": runtime,
+        "source": source_url(),
         "operator": {
             "source": operator_source,
             "path": "/operator/",

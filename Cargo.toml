@@ -3,6 +3,8 @@ name = "ma-runtime"
 version = "0.7.7"
 edition = "2021"
 rust-version = "1.99"
+license = "AGPL-3.0-only"
+repository = "https://github.com/bahner/rust-ma-runtime"
 
 [[bin]]
 name = "ma"
