@@ -25,7 +25,7 @@ clap = { version = "4", features = ["derive"] }
 # Wasm bytes are loaded directly via `Wasm::data`, and every host function is
 # provided here. Keep only the wasmtime default feature set so the engine
 # behaves as before.
-extism = { path = "../extism/runtime", default-features = false, features = ["wasmtime-default-features"] }
+extism = { version="^1", default-features = false, features = ["wasmtime-default-features"] }
 fluent = "0.17"
 blake3 = "1"
 libp2p-identity = "0.3"
