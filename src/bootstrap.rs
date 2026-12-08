@@ -14,6 +14,7 @@ use std::{
 
 use anyhow::{anyhow, Context, Result};
 use ma_core::config::RemotePinConfig;
+use ma_core::ipfs::ipns_key_name_for_parts;
 use noyalib::compat::serde_yaml;
 use serde::{Deserialize, Serialize};
 
@@ -58,11 +59,14 @@ pub fn runtime_did_remote_pin_name(slug: &str) -> String {
 }
 
 /// Remote pin name for an owner DID document published through this runtime.
-/// The digest identifies the owner; the date gives one backup per day, and
-/// same-day republications replace the earlier pin.
+///
+/// Uses the same short blake3 identity suffix as the agent's Kubo IPNS key
+/// alias (`ma-agent-<digest>`), so the pin and the key share one recognisable
+/// name. The date gives one backup per day, and same-day republications
+/// replace the earlier pin.
 pub fn owner_did_remote_pin_name(did: &str) -> String {
-    let digest = blake3::hash(did.as_bytes()).to_hex();
-    daily_pin_name(format!("ma-agent-blake3{}", &digest[..16]))
+    let ipns_id = ma_core::Did::try_from(did).map_or_else(|_| did.to_owned(), |did| did.ipns);
+    daily_pin_name(ipns_key_name_for_parts(&["agent"], &ipns_id))
 }
 
 fn remote_pin_config_with_name(config: &ma_core::Config, name: String) -> Option<RemotePinConfig> {
@@ -712,11 +716,23 @@ pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>
 
     let mut loaded = 0usize;
     let mut manifest_updated = false;
+    let mut routing_prefixes: HashMap<String, String> = HashMap::new();
     for (name, link) in manifest.entities.clone() {
         let Some((node, kind_node)) = load_entity_and_kind(&manifest, kubo_url, &name, &link).await
         else {
             continue;
         };
+
+        if let Ok(Some(prefix)) = crate::entity::routing_prefix_for(&kind_node, &node) {
+            if let Some(existing) = routing_prefixes.insert(prefix.clone(), name.clone()) {
+                tracing::warn!(
+                    prefix = %prefix,
+                    first = %existing,
+                    second = %name,
+                    "duplicate routing prefix; the deterministic owner will be used"
+                );
+            }
+        }
 
         let load = LoadEntityArgs {
             name: &name,
@@ -1127,12 +1143,13 @@ mod tests {
     }
 
     #[test]
-    fn owner_did_remote_pin_name_uses_short_blake3_digest_and_utc_date() {
-        let did = "did:ma:owner";
-        let digest = blake3::hash(did.as_bytes()).to_hex();
+    fn owner_did_remote_pin_name_uses_short_blake3_digest_of_ipns_and_utc_date() {
+        let ipns = "k51qzi5uqu5dghqdt094m6nh2q31jabdwhew0838eezo8vjbys7wkzbcgvxawz";
+        let did = format!("did:ma:{ipns}");
+        let digest = blake3::hash(ipns.as_bytes()).to_hex();
         assert_daily_name(
-            &owner_did_remote_pin_name(did),
-            &format!("ma-agent-blake3{}", &digest[..16]),
+            &owner_did_remote_pin_name(&did),
+            &format!("ma-agent-{}", &digest[..16]),
         );
     }
 

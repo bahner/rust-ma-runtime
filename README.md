@@ -286,7 +286,7 @@ alone as backups:
 |-----------------|------------------|
 | Runtime root manifest | `ma-runtime-<slug>-root-YYYY-MM-DD` |
 | Runtime DID document | `ma-runtime-<slug>-did-YYYY-MM-DD` |
-| Owner DID document | `ma-agent-blake3<first-16-hex-of-owner-DID>-YYYY-MM-DD` |
+| Owner DID document | `ma-agent-<first-16-hex-of-blake3(owner-IPNS)>-YYYY-MM-DD` |
 
 The root pin follows the current runtime head, and the DID-document pin is kept
 separate so republishing it never evicts the root pin. With

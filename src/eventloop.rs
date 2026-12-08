@@ -29,7 +29,9 @@ use crate::entity::{
 use crate::ipfs::IpfsServiceState;
 use crate::manifest::ManifestWriter;
 use crate::plugin::{EntityPlugin, EntityRegistry};
-use crate::routing::{local_actor_url, local_target_fragment};
+use crate::routing::{
+    local_actor_url, local_target_fragment, resolve_routed_owner, resolve_sender,
+};
 use crate::status::SharedStats;
 use crate::{bootstrap, crud, dispatch, i18n, ipfs, status};
 
@@ -129,6 +131,17 @@ async fn lookup_local_entity(
     None
 }
 
+/// Resolve a local envelope target to an exact entity or, failing that, the
+/// entity that owns the matching routing prefix.
+async fn resolve_local_target(entity_registry: &EntityRegistry, target_fragment: &str) -> String {
+    if entity_registry.read().await.contains_key(target_fragment) {
+        return target_fragment.to_string();
+    }
+    resolve_routed_owner(entity_registry, target_fragment)
+        .await
+        .unwrap_or_else(|| target_fragment.to_string())
+}
+
 async fn dispatch_local_plugin_envelope(args: LocalDispatchArgs) {
     let LocalDispatchArgs {
         sender_fragment,
@@ -142,11 +155,13 @@ async fn dispatch_local_plugin_envelope(args: LocalDispatchArgs) {
         side_effects,
     } = args;
 
-    let Some(entity) = lookup_local_entity(&entity_registry, &target_fragment).await else {
+    let resolved_target = resolve_local_target(&entity_registry, &target_fragment).await;
+    let Some(entity) = lookup_local_entity(&entity_registry, &resolved_target).await else {
         warn!(
             fragment = %sender_fragment,
             to = %env.to,
             target = %target_fragment,
+            resolved_target = %resolved_target,
             "{}",
             crate::i18n::t("plugin-envelope-local-recipient-unknown")
         );
@@ -406,6 +421,7 @@ async fn finish_create_request(
                     message_type: None,
                     content: err_content,
                     reply_to: None,
+                    sender: None,
                 },
             );
         }
@@ -756,20 +772,31 @@ impl EventLoopState {
     async fn drain_plugin_envelopes(&mut self, kubo_url: &str) {
         let mut drained_plugin_envelopes = 0usize;
         for _ in 0..PLUGIN_OUTBOX_DRAIN_BUDGET {
-            let Ok((fragment, env)) = self.envelope_rx.try_recv() else {
+            let Ok((caller, env)) = self.envelope_rx.try_recv() else {
                 break;
             };
             drained_plugin_envelopes += 1;
+            let Some(sender) =
+                resolve_sender(&self.entity_registry, &caller, env.sender.as_deref()).await
+            else {
+                warn!(
+                    caller = %caller,
+                    requested = ?env.sender,
+                    to = %env.to,
+                    "plugin envelope sender is not owned by the caller; dropped"
+                );
+                continue;
+            };
             let msg_type = env
                 .message_type
                 .clone()
                 .unwrap_or_else(|| MESSAGE_TYPE_MESSAGE.to_string());
             if let Some(target_fragment) = local_target_fragment(&env.to, &self.our_did) {
-                self.dispatch_envelope_locally(fragment, target_fragment, env, msg_type, kubo_url)
+                self.dispatch_envelope_locally(sender, target_fragment, env, msg_type, kubo_url)
                     .await;
                 continue;
             }
-            self.dispatch_envelope_remotely(fragment, env, &msg_type);
+            self.dispatch_envelope_remotely(sender, env, &msg_type);
         }
         if drained_plugin_envelopes == PLUGIN_OUTBOX_DRAIN_BUDGET {
             // Normal backpressure — more envelopes arrive next tick.
@@ -802,15 +829,6 @@ impl EventLoopState {
         msg_type: String,
         kubo_url: &str,
     ) {
-        if env.reply_to.is_some() {
-            debug!(
-                fragment = %fragment,
-                target = %target_fragment,
-                reply_to = ?env.reply_to,
-                "plugin envelope: local reply dropped (no local reply waiter)"
-            );
-            return;
-        }
         let side_effects = LocalSideEffectCtx {
             kind_registry: self.kind_registry.clone(),
             envelope_tx: self.envelope_tx.clone(),
@@ -1167,6 +1185,104 @@ mod tests {
             local_actor_url(&format!("{our_did}#root"), "rms"),
             format!("{our_did}#rms")
         );
+    }
+
+    #[tokio::test]
+    async fn local_envelope_delivers_reply_to_routed_member() {
+        use std::collections::BTreeMap;
+        use std::sync::{Arc, Mutex};
+        use tokio::sync::RwLock;
+
+        use crate::entity::{EntityNode, Evaluator, KindNode, RuntimeManifest, SendEnvelope};
+        use crate::manifest::ManifestWriter;
+        use crate::plugin::{new_entity_registry, DispatchResult, EntityPlugin, NativeActor};
+        use crate::status::Stats;
+        use crate::testkubo::MockKubo;
+
+        let our_did = test_did(1);
+        let kubo = MockKubo::start().await;
+        let root = crate::kubo::dag_put(kubo.url(), &RuntimeManifest::default())
+            .await
+            .unwrap();
+        let stats = Arc::new(RwLock::new(Stats {
+            root_cid: Some(root.clone()),
+            ..Default::default()
+        }));
+        let manifest_writer = ManifestWriter::new(root, kubo.url().to_string(), stats);
+
+        let mut attributes = BTreeMap::new();
+        attributes.insert("routing".to_string(), serde_json::json!("gold-"));
+        let kind = KindNode {
+            protocol: "/ma/test/local/0.0.1".to_string(),
+            cid: None,
+            kind_type: Evaluator::Native,
+            behaviour: None,
+            behaviour_chain: Vec::new(),
+            host_functions: Vec::new(),
+            attributes,
+            extends: None,
+        };
+        let node = EntityNode {
+            kind: kind.protocol.clone(),
+            behaviour: None,
+            acl: "open".to_string(),
+            state: None,
+            parent: None,
+            label: None,
+            attributes: BTreeMap::new(),
+            init: None,
+            initialised: true,
+            reload_error: None,
+        };
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_actor = Arc::clone(&seen);
+        let actor = NativeActor::new(move |input| {
+            seen_actor
+                .lock()
+                .unwrap()
+                .push((input.msg.to.clone(), input.msg.reply_to.clone()));
+            Ok(DispatchResult {
+                output: Vec::new(),
+                pending_state: None,
+                create_requests: Vec::new(),
+                delete_requests: Vec::new(),
+                behaviour_requests: Vec::new(),
+            })
+        });
+        let (bank, _) =
+            EntityPlugin::new_native("bank", &node, &kind, actor, Vec::new(), None).unwrap();
+        let entity_registry = new_entity_registry();
+        entity_registry
+            .write()
+            .await
+            .insert("bank".to_string(), Arc::new(bank));
+
+        let target = format!("{our_did}#gold-123");
+        let env = SendEnvelope {
+            to: target.clone(),
+            content_type: ma_core::CONTENT_TYPE_TERM.to_string(),
+            message_type: Some(ma_core::MESSAGE_TYPE_MESSAGE.to_string()),
+            content: Vec::new(),
+            reply_to: Some("original-id".to_string()),
+            sender: None,
+        };
+        let args = super::LocalDispatchArgs {
+            sender_fragment: "client".to_string(),
+            target_fragment: "gold-123".to_string(),
+            env,
+            msg_type: ma_core::MESSAGE_TYPE_MESSAGE.to_string(),
+            entity_registry,
+            manifest_writer,
+            kubo_url: kubo.url().to_string(),
+            our_did,
+            side_effects: None,
+        };
+        super::dispatch_local_plugin_envelope(args).await;
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].0, target);
+        assert_eq!(seen[0].1.as_deref(), Some("original-id"));
     }
 
     /// SIGTERM is systemd's stop signal, so the loop must observe it. Register

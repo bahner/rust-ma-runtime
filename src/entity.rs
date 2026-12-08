@@ -281,6 +281,15 @@ pub struct ReplyRequest {
     /// Serialised reply body bytes.
     #[serde(with = "serde_bytes")]
     pub content: Vec<u8>,
+    /// Optional sender fragment to reply as.
+    ///
+    /// Wasm plugins normally reply as their own entity fragment. A host of
+    /// routed virtual members may set this to the bare member fragment (the
+    /// part after `#` in `msg.to`) so the reply appears to come from that
+    /// member. The runtime validates that the requested sender is either the
+    /// plugin's own fragment or a member routed to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<String>,
 }
 
 // ── IPLD schema types ─────────────────────────────────────────────────────────
@@ -604,6 +613,28 @@ pub fn effective_attribute<'a>(
         .or_else(|| kind.attributes.get(key))
 }
 
+/// Resolve the effective routing prefix for an entity, if any.
+///
+/// A kind or entity may declare `attributes.routing` as a non-empty string.
+/// Fragments beginning with that prefix are routed to the entity as virtual
+/// members. The prefix must be a plain string without `#`, `/` or whitespace.
+pub fn routing_prefix_for(kind: &KindNode, entity: &EntityNode) -> anyhow::Result<Option<String>> {
+    let Some(value) = effective_attribute(kind, entity, "routing") else {
+        return Ok(None);
+    };
+    let Some(raw) = value.as_str() else {
+        anyhow::bail!("attribute 'routing' must be a string");
+    };
+    let prefix = raw.trim();
+    if prefix.is_empty() {
+        anyhow::bail!("attribute 'routing' must not be empty");
+    }
+    if prefix.contains('#') || prefix.contains('/') || prefix.chars().any(char::is_whitespace) {
+        anyhow::bail!("routing prefix '{prefix}' must not contain '#', '/' or whitespace");
+    }
+    Ok(Some(prefix.to_string()))
+}
+
 /// Whether `entity` (of `kind`) is marked as a genesis/tree-root entity —
 /// `true` if either the entity or its kind declares `"genesis": true`
 /// (entity wins on conflict). Genesis entities require an owner to create
@@ -703,6 +734,14 @@ pub struct SendEnvelope {
     #[serde(with = "serde_bytes")]
     pub content: Vec<u8>,
     pub reply_to: Option<String>,
+    /// Optional sender fragment to send as.
+    ///
+    /// Wasm plugins normally send as their own entity fragment. A host of
+    /// routed virtual members may set this to a bare member fragment under its
+    /// own routing prefix. The runtime validates that the requested sender is
+    /// either the plugin's own fragment or a member routed to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<String>,
 }
 
 /// A request to create a new entity, queued by the `ma_create_entity` host function.
@@ -734,8 +773,8 @@ pub struct SetBehaviourRequest {
 #[cfg(test)]
 mod tests {
     use super::{
-        effective_attribute, is_genesis_entity, resolve_kind_extends, EntityNode, Evaluator,
-        IpldLink, KindNode, KindTree, RuntimeManifest,
+        effective_attribute, is_genesis_entity, resolve_kind_extends, routing_prefix_for,
+        EntityNode, Evaluator, IpldLink, KindNode, KindTree, RuntimeManifest,
     };
     use std::collections::BTreeMap;
 
@@ -889,6 +928,62 @@ mod tests {
         let kind = plain_kind_node();
         let entity = plain_entity_node();
         assert_eq!(effective_attribute(&kind, &entity, "genesis"), None);
+    }
+
+    #[test]
+    fn routing_prefix_reads_kind_attribute() {
+        let mut kind = plain_kind_node();
+        kind.attributes
+            .insert("routing".to_string(), serde_json::json!("gold-"));
+        let entity = plain_entity_node();
+        assert_eq!(
+            routing_prefix_for(&kind, &entity).expect("valid routing prefix"),
+            Some("gold-".to_string())
+        );
+    }
+
+    #[test]
+    fn routing_prefix_entity_overrides_kind() {
+        let mut kind = plain_kind_node();
+        kind.attributes
+            .insert("routing".to_string(), serde_json::json!("gold-"));
+        let mut entity = plain_entity_node();
+        entity
+            .attributes
+            .insert("routing".to_string(), serde_json::json!("silver-"));
+        assert_eq!(
+            routing_prefix_for(&kind, &entity).expect("valid routing prefix"),
+            Some("silver-".to_string())
+        );
+    }
+
+    #[test]
+    fn routing_prefix_absent_is_none() {
+        let kind = plain_kind_node();
+        let entity = plain_entity_node();
+        assert_eq!(
+            routing_prefix_for(&kind, &entity).expect("no routing"),
+            None
+        );
+    }
+
+    #[test]
+    fn routing_prefix_rejects_invalid_values() {
+        for value in [
+            serde_json::json!(""),
+            serde_json::json!(42),
+            serde_json::json!("bad#prefix"),
+            serde_json::json!("bad/prefix"),
+            serde_json::json!("bad prefix"),
+        ] {
+            let mut kind = plain_kind_node();
+            kind.attributes.insert("routing".to_string(), value.clone());
+            let entity = plain_entity_node();
+            assert!(
+                routing_prefix_for(&kind, &entity).is_err(),
+                "routing value {value} should be rejected"
+            );
+        }
     }
 
     #[test]

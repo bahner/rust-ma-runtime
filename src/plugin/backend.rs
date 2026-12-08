@@ -152,6 +152,7 @@ mod outbox_tests {
             message_type: None,
             content: Vec::new(),
             reply_to: None,
+            sender: None,
         }
     }
 
@@ -203,6 +204,7 @@ host_fn!(ma_reply_fn(user_data: OutboxCtx; input: Vec<u8>) -> Vec<u8> {
         message_type: None,
         content: req.content,
         reply_to: Some(req.msg.id),
+        sender: req.sender,
     };
     let arc = user_data.get()?;
     let ctx = arc.lock().unwrap();

@@ -433,7 +433,42 @@ with `:pong` (reply `reply_to` set to the originating message ID), delivered via
 The runtime must **not** fabricate a reply for a crashed actor: on `on_message`
 failure it logs the error and drops the message (Hewitt). Correlated replies
 only originate from the actor's own `ma_reply`, or from the native `output`
-reply and `#root :publish` paths.
+reply and `#root :publish` paths. A reply is an ordinary message with
+`reply_to` set, and the local and remote dispatch paths must both deliver it:
+there is no local-only "reply waiter" special case.
+
+### Routed virtual members (`routing` attribute)
+
+Any kind or entity may declare a routing prefix:
+
+```yaml
+attributes:
+  routing: gold-
+```
+
+The effective value is the entity's own `routing` attribute when present, else
+the kind's. A non-empty prefix is validated to contain no `#`, `/` or
+whitespace. The prefix is not a separate kind: it is a runtime routing
+instruction.
+
+Dispatch order for a fragment is:
+
+1. exact `entities[fragment]`;
+2. longest matching `routing` prefix (ties broken by entity name);
+3. otherwise unknown entity.
+
+An entity with a routing prefix is a **host** for virtual members. Messages to
+`did:ma:<runtime>#<prefix><id>` are delivered to the host with `msg.to` intact;
+the host's `on_message` branches on that target. Members have no `EntityNode`,
+worker thread or mailbox — they are records in the host's own state. The host's
+state persistence and ACL apply to the members.
+
+A host may send as a member by setting the optional `sender` field on
+`SendEnvelope` (`ma_send`) or `ReplyRequest` (`ma_reply`) to the bare member
+fragment, e.g. `gold-123`. The runtime accepts it only when the fragment is the
+plugin's own fragment or resolves to the plugin's routing prefix; otherwise the
+envelope is dropped. The runtime signs/attributes the message as
+`did:ma:<runtime>#gold-123`.
 
 ### `#scheduler` — native schedule actor
 

@@ -996,7 +996,8 @@ the filename stem and the entry in `BUNDLED_LANGS`.
   publish. When remote pinning is configured, documents published by a current
   `/grp/owners` member are also mirrored through Kubo's configured remote
   pinning service. Their pin name is
-  `ma-agent-blake3<first-16-hex-of-owner-DID>-YYYY-MM-DD`. Managed names carry
+  `ma-agent-<first-16-hex-of-blake3(owner-IPNS)>-YYYY-MM-DD`, the same short
+  identity digest used for the agent's Kubo IPNS key alias. Managed names carry
   the UTC date, giving one backup per day; within a day each republish replaces
   the earlier pin under that same name instead of accumulating duplicates.
   Previous days' names are left alone as backups. Replacement is awaited: after
