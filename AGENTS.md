@@ -278,6 +278,21 @@ ipfs_publisher: false
 The key lives in `config.extra` (a YAML mapping, exposed by `ma-core` using
 noyalib's `Mapping` type). Default is `true` (enabled) when the key is absent.
 
+### Relay configuration
+
+Add to `~/.config/ma/ma.yaml` to add iroh relay servers:
+
+```yaml
+relay_urls:
+  - https://iroh-relay.bahner.com
+```
+
+The list is appended to iroh's default relay map, so the n0 relays remain
+automatic fallbacks. iroh picks the lowest-latency healthy relay as its home
+relay; there is no explicit priority ordering, and a relay that rate-limits
+the endpoint is logged but not treated as failed. Startup-only: restart to
+apply.
+
 ### First-time setup
 
 ```sh

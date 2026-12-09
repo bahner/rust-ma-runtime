@@ -142,6 +142,29 @@ impl Cli {
     }
 }
 
+/// Relay URLs configured under `relay_urls` in `ma.yaml`.
+///
+/// They extend iroh's default relay map, so the default relays remain
+/// available as automatic fallbacks. Accepts a YAML sequence or a single
+/// string, ignoring empty entries.
+fn configured_relay_urls(config: &Config) -> Vec<String> {
+    let Some(value) = config.extra.get("relay_urls") else {
+        return Vec::new();
+    };
+    let urls: Vec<&str> = match value {
+        serde_yaml::Value::String(url) => vec![url.as_str()],
+        serde_yaml::Value::Sequence(items) => {
+            items.iter().filter_map(serde_yaml::Value::as_str).collect()
+        }
+        _ => Vec::new(),
+    };
+    urls.into_iter()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
 /// Builds the iroh endpoint and registers the inbox/IPFS/CRUD services on
 /// it. Service registration requires `&mut endpoint`, so this returns the
 /// endpoint already converted to the shared `Arc<dyn MaEndpoint>` used by the
@@ -150,6 +173,7 @@ async fn setup_endpoint_services(
     secrets: &ma_core::config::SecretBundle,
     shared_resolver: &Arc<crate::doccache::RuntimeDidResolver>,
     ipv6_enabled: bool,
+    relay_urls: &[String],
     ipfs_publisher_enabled: bool,
     crud_enabled: bool,
 ) -> Result<EndpointServices> {
@@ -159,11 +183,12 @@ async fn setup_endpoint_services(
         info!("{}", i18n::t("ipv6-disabled"));
     }
     let endpoint_resolver: Arc<dyn ma_core::DidDocumentResolver> = shared_resolver.clone();
-    let mut endpoint = ma_core::new_ma_endpoint(
+    let mut endpoint = ma_core::new_ma_endpoint_with_relays(
         secrets.iroh_secret_key,
         secrets.encryption_key()?,
         endpoint_resolver,
         ipv6_enabled,
+        relay_urls,
     )
     .await?;
     let inbox_messages = endpoint.service(INBOX_PROTOCOL_ID);
@@ -1015,6 +1040,7 @@ impl Boot {
             .get("ipv6_enable")
             .and_then(serde_yaml::value::Value::as_bool)
             .unwrap_or(true);
+        let relay_urls = configured_relay_urls(&self.config);
 
         let mut secrets = load_secret_bundle(&self.config)?;
         qa_prepare_bundle_timestamps_for_publish(&mut secrets);
@@ -1054,6 +1080,7 @@ impl Boot {
             &secrets,
             &shared_resolver,
             ipv6_enabled,
+            &relay_urls,
             self.ipfs_publisher_enabled,
             crud_enabled,
         )
@@ -1349,5 +1376,49 @@ impl Boot {
         };
 
         Ok((run_args, self.sched.take().expect("load_entities ran")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::configured_relay_urls;
+    use ma_core::config::Config;
+
+    #[test]
+    fn relay_urls_accept_a_sequence() {
+        let config = Config::from_yaml_str(
+            "relay_urls:\n  - https://relay.example\n  - https://relay2.example\n",
+        )
+        .expect("config");
+        assert_eq!(
+            configured_relay_urls(&config),
+            vec!["https://relay.example", "https://relay2.example"]
+        );
+    }
+
+    #[test]
+    fn relay_urls_accept_a_single_string() {
+        let config = Config::from_yaml_str("relay_urls: https://relay.example\n").expect("config");
+        assert_eq!(
+            configured_relay_urls(&config),
+            vec!["https://relay.example"]
+        );
+    }
+
+    #[test]
+    fn relay_urls_default_to_empty() {
+        let config = Config::from_yaml_str("slug: test\n").expect("config");
+        assert_eq!(configured_relay_urls(&config), Vec::<String>::new());
+    }
+
+    #[test]
+    fn relay_urls_ignore_empty_and_non_string_entries() {
+        let config =
+            Config::from_yaml_str("relay_urls:\n  - \"  \"\n  - 42\n  - https://relay.example\n")
+                .expect("config");
+        assert_eq!(
+            configured_relay_urls(&config),
+            vec!["https://relay.example"]
+        );
     }
 }

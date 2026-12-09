@@ -904,6 +904,16 @@ startup rather than silently falling back to a default.
 | `ipfs_publisher` | bool | `true` | Register `/ma/ipfs/0.0.1`. |
 | `crud_service` | bool | `true` | Register `/ma/crud/0.0.1`. |
 | `owners` | list | — | Owner DIDs merged into `/grp/owners` at startup. |
+| `relay_urls` | string or list | — | Extra iroh relay URLs, appended to iroh's default relay map. |
+
+`relay_urls` extends rather than replaces the default relay map, so the n0
+relays remain available as automatic fallbacks when a self-hosted relay is
+down or degraded. iroh probes every configured relay and selects the
+lowest-latency healthy one as its home relay; there is no explicit priority
+ordering. Host a custom relay close to the runtime if it must be preferred
+over the n0 relays. A relay that answers but rate-limits the endpoint is not
+treated as failed: iroh logs the throttling notice and keeps using that relay
+until it stops working.
 
 ### Manifest config keys
 
