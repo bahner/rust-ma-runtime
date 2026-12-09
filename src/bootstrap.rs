@@ -682,6 +682,8 @@ pub struct LoadEntitiesArgs<'a> {
     pub envelope_tx: tokio::sync::mpsc::Sender<(String, crate::entity::SendEnvelope)>,
     pub iroh_node_id: &'a str,
     pub started_at: u64,
+    pub signing_key: std::sync::Arc<ma_core::SigningKey>,
+    pub resolver: std::sync::Arc<crate::doccache::RuntimeDidResolver>,
 }
 
 pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>) {
@@ -696,6 +698,8 @@ pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>
         envelope_tx,
         iroh_node_id,
         started_at,
+        signing_key,
+        resolver,
     } = args;
     let mut manifest = match kubo::dag_get::<RuntimeManifest>(kubo_url, root_cid).await {
         Ok(m) => m,
@@ -745,6 +749,8 @@ pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>
             iroh_node_id,
             started_at,
             runtime_config: &runtime_config,
+            signing_key: std::sync::Arc::clone(&signing_key),
+            resolver: std::sync::Arc::clone(&resolver),
         };
 
         let load_result = if is_native_kind(&kind_node) {
@@ -900,6 +906,8 @@ struct LoadEntityArgs<'a> {
     iroh_node_id: &'a str,
     started_at: u64,
     runtime_config: &'a std::collections::BTreeMap<String, String>,
+    signing_key: std::sync::Arc<ma_core::SigningKey>,
+    resolver: std::sync::Arc<crate::doccache::RuntimeDidResolver>,
 }
 
 struct LoadedEntity {
@@ -920,6 +928,8 @@ async fn load_wasm_entity(args: LoadEntityArgs<'_>) -> Option<LoadedEntity> {
         started_at: args.started_at,
         runtime_config: args.runtime_config.clone(),
         init_payload,
+        signing_key: std::sync::Arc::clone(&args.signing_key),
+        resolver: std::sync::Arc::clone(&args.resolver),
     })
     .await
     {

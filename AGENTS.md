@@ -412,6 +412,32 @@ that many raw bytes from the operating system CSPRNG. Invalid lengths fail,
 and there is no weaker fallback. A kind must list `ma_random_bytes` in
 `host_functions` before a guest may import it.
 
+### COSE object signing — `ma_sign` and `ma_verify`
+
+`ma_sign` and `ma_verify` also follow the raw-bytes boundary: input and output
+are raw bytes, never CBOR envelopes imposed by Extism. A kind must list them in
+`host_functions` before a guest may import them.
+
+- **`ma_sign`** takes arbitrary data bytes and returns a tagged
+  `COSE_Sign1`. The runtime sets the payload `issuer` to the calling entity's
+  DID-URL (`did:ma:<runtime>#<fragment>`) and signs with the runtime DID's
+  published `#sign` key. The guest cannot choose the issuer, and there are no
+  per-entity keys or signing seeds. If the guest passes a CBOR value, it must
+  encode it first; the runtime signs exactly the bytes it receives.
+- **`ma_verify`** takes a tagged or untagged `COSE_Sign1` and returns the
+  verified payload as a CBOR map `{ "issuer": text, "data": bstr }`. It
+  verifies only the outer object; a nested `COSE_Sign1` stays opaque data for
+  the guest to verify separately. When the protected `kid` names this
+  runtime's DID, verification uses the in-memory signing key; otherwise the
+  signer's DID document is resolved (10 s timeout) and the document is
+  validated and proof-verified before the object is checked.
+- Signing and verification are **not** automatic in actor dispatch. A signed
+  object is ordinary message content; an entity decides explicitly when to
+  call `ma_verify`. No MIME-type or verb triggers it.
+- Because `issuer` names the host entity, a routed virtual member cannot claim
+  its own issuer: the host's fragment signs. Per-member identities would
+  require a separate signing design.
+
 ## Actor verb dispatch
 
 Actor messages arrive over `/ma/inbox/0.0.1` as CBOR. A message addressed to a
@@ -552,6 +578,8 @@ typically from a plugin's `init()` when `lifecycle == "new"` or always on init.
 | ACL | `AclMap` (serde-deserialised from YAML) + `check_cap(acl, caller, cap)` |
 | Outbox (pong) | `endpoint.outbox(&resolver, &sender_did, INBOX_PROTOCOL_ID).await` → `outbox.send(&msg)` |
 | Resolver | `KuboDidResolver::new(kubo_rpc_url)` |
+| COSE signing | `ma_core::cose::sign_as(&signing_key, issuer, data)` |
+| COSE verification | `ma_core::cose::peek_signer` + `verify_with_key` / `verify_with_document` |
 
 ## Security notes
 
@@ -566,6 +594,10 @@ typically from a plugin's `init()` when `lifecycle == "new"` or always on init.
 - The daemon carries no signing or encryption keys of its own beyond those
   needed for transport and its own DID identity — it cannot impersonate any
   other `did:ma` identity.
+- `ma_sign` lends the runtime's `#sign` key to every loaded entity, but the
+  issuer is always the calling entity's own DID-URL. A guest cannot name a
+  different issuer, and the key never leaves the host. `ma_verify` trusts only
+  an issuer whose resolved DID document is valid and proof-verified.
 - All files written by ma-core (config, bundle) use mode `0600`.
 - The `iroh_secret_key` is only for the iroh QUIC transport layer; it is
   distinct from `ipns_secret_key` which roots the `did:ma` identity.

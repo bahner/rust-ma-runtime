@@ -330,6 +330,8 @@ pub(super) struct EntityReloadCtx {
     pub(super) runtime_config: BTreeMap<String, String>,
     pub(super) reload_shutdown_timeout: std::time::Duration,
     pub(super) reload_gate: Arc<Semaphore>,
+    pub(super) signing_key: Arc<ma_core::SigningKey>,
+    pub(super) resolver: Arc<crate::doccache::RuntimeDidResolver>,
 }
 
 pub(super) async fn spawn_kind_dependency_reloads(
@@ -364,6 +366,8 @@ pub(super) async fn spawn_kind_dependency_reloads_for(
         runtime_config,
         reload_shutdown_timeout,
         reload_gate: Arc::new(Semaphore::new(MAX_CONCURRENT_KIND_RELOADS)),
+        signing_key: Arc::clone(&ctx.signing_key),
+        resolver: Arc::clone(&ctx.resolver),
     };
 
     let mut reload_count = 0usize;
@@ -453,6 +457,8 @@ pub(super) fn spawn_entity_reload(name: String, entity_node: EntityNode, ctx: En
                 started_at,
                 runtime_config: ctx.runtime_config.clone(),
                 init_payload, // EntityNode.init (§ genesis-via-CRUD), only fires if genesis
+                signing_key: Arc::clone(&ctx.signing_key),
+                resolver: Arc::clone(&ctx.resolver),
             })
             .await;
 
@@ -829,6 +835,19 @@ mod reload_tests {
             runtime_config: BTreeMap::new(),
             reload_shutdown_timeout: Duration::from_secs(1),
             reload_gate: Arc::new(Semaphore::new(1)),
+            signing_key: Arc::new(
+                ma_core::SigningKey::generate(
+                    ma_core::Did::new_url(
+                        "k51qzi5uqu5dj9807pbuod1pplf0vxh8m4lfy3ewl9qbm2s8dsf9ugdf9gedhr",
+                        None::<String>,
+                    )
+                    .unwrap(),
+                )
+                .unwrap(),
+            ),
+            resolver: Arc::new(crate::doccache::RuntimeDidResolver::from_resolver(
+                Arc::new(ma_core::KuboDidResolver::new("http://127.0.0.1:9")),
+            )),
         };
 
         ReloadFixture {

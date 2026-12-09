@@ -8,7 +8,9 @@
 
 use anyhow::{anyhow, Result};
 use extism::{host_fn, Function, Manifest, Plugin, PluginBuilder, UserData, Wasm, PTR};
+use ma_core::DidDocumentResolver as _;
 use rand::{rngs::SysRng, TryRng};
+use std::sync::Arc;
 use tokio::sync::{
     mpsc::{Receiver, Sender},
     oneshot,
@@ -58,6 +60,137 @@ fn secure_random_bytes(input: &[u8]) -> Result<Vec<u8>> {
 host_fn!(ma_random_bytes_fn(_user_data: (); input: Vec<u8>) -> Vec<u8> {
     secure_random_bytes(&input).map_err(extism::Error::msg)
 });
+
+// ── COSE object signing ──────────────────────────────────────────────────────
+
+const COSE_DID_RESOLUTION_TIMEOUT_SECS: u64 = 10;
+
+/// Context for the COSE host functions. The runtime signs for the calling
+/// entity and verifies against the signer runtime's published `#sign` key.
+#[derive(Clone)]
+struct CoseCtx {
+    signing_key: Arc<ma_core::SigningKey>,
+    resolver: Arc<crate::doccache::RuntimeDidResolver>,
+    tokio_handle: tokio::runtime::Handle,
+    issuer: String,
+    runtime_did: String,
+}
+
+host_fn!(ma_sign_fn(ctx: CoseCtx; input: Vec<u8>) -> Vec<u8> {
+    let arc = ctx.get()?;
+    let guard = arc.lock().unwrap();
+    ma_core::cose::sign_as(&guard.signing_key, &guard.issuer, &input)
+        .map_err(|error| extism::Error::msg(format!("ma_sign: {error}")))
+});
+
+host_fn!(ma_verify_fn(ctx: CoseCtx; input: Vec<u8>) -> Vec<u8> {
+    let (signing_key, resolver, handle, runtime_did) = {
+        let arc = ctx.get()?;
+        let guard = arc.lock().unwrap();
+        (
+            Arc::clone(&guard.signing_key),
+            Arc::clone(&guard.resolver),
+            guard.tokio_handle.clone(),
+            guard.runtime_did.clone(),
+        )
+    };
+    let verified = verify_cose(&input, &signing_key, &resolver, &handle, &runtime_did)
+        .map_err(|error| extism::Error::msg(format!("ma_verify: {error}")))?;
+    verified
+        .encode()
+        .map_err(|error| extism::Error::msg(format!("ma_verify: {error}")))
+});
+
+fn verify_cose(
+    cose_bytes: &[u8],
+    signing_key: &ma_core::SigningKey,
+    resolver: &crate::doccache::RuntimeDidResolver,
+    handle: &tokio::runtime::Handle,
+    runtime_did: &str,
+) -> Result<ma_core::cose::VerifiedCose> {
+    let kid = ma_core::cose::peek_signer(cose_bytes)?;
+    let kid_did = ma_core::Did::try_from(kid.as_str())?;
+    let base_id = kid_did.base_id();
+
+    if base_id == runtime_did {
+        return Ok(ma_core::cose::verify_with_key(
+            cose_bytes,
+            &signing_key.verifying_key(),
+        )?);
+    }
+
+    let document = handle
+        .block_on(async {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(COSE_DID_RESOLUTION_TIMEOUT_SECS),
+                resolver.resolve(&base_id),
+            )
+            .await
+        })
+        .map_err(|_| anyhow!("DID resolution for {base_id} timed out"))?
+        .map_err(|error| anyhow!("DID resolution for {base_id} failed: {error}"))?;
+
+    Ok(ma_core::cose::verify_with_document(cose_bytes, &document)?)
+}
+
+#[cfg(test)]
+mod cose_tests {
+    use std::sync::Arc;
+
+    use super::verify_cose;
+
+    fn test_signing_key() -> ma_core::SigningKey {
+        let did = ma_core::Did::new_url(
+            "k51qzi5uqu5dj9807pbuod1pplf0vxh8m4lfy3ewl9qbm2s8dsf9ugdf9gedhr",
+            None::<String>,
+        )
+        .unwrap();
+        ma_core::SigningKey::generate(did).unwrap()
+    }
+
+    fn test_resolver() -> Arc<crate::doccache::RuntimeDidResolver> {
+        Arc::new(crate::doccache::RuntimeDidResolver::from_resolver(
+            Arc::new(ma_core::KuboDidResolver::new("http://127.0.0.1:9")),
+        ))
+    }
+
+    #[test]
+    fn local_sign_and_verify_round_trip() {
+        let key = test_signing_key();
+        let runtime_did = key.did.base_id();
+        let issuer = format!("{runtime_did}#roomA");
+        let signed = ma_core::cose::sign_as(&key, &issuer, b"intent").unwrap();
+        let handle = tokio::runtime::Runtime::new().unwrap().handle().clone();
+
+        let verified = verify_cose(&signed, &key, &test_resolver(), &handle, &runtime_did)
+            .expect("local verification");
+        assert_eq!(verified.issuer, issuer);
+        assert_eq!(verified.data, b"intent");
+    }
+
+    #[test]
+    fn rejects_a_tampered_local_object() {
+        let key = test_signing_key();
+        let runtime_did = key.did.base_id();
+        let mut signed = ma_core::cose::sign_as(&key, &runtime_did, b"intent").unwrap();
+        let last = signed.len() - 1;
+        signed[last] ^= 0xff;
+        let handle = tokio::runtime::Runtime::new().unwrap().handle().clone();
+
+        assert!(verify_cose(&signed, &key, &test_resolver(), &handle, &runtime_did).is_err());
+    }
+
+    #[test]
+    fn sign_rejects_an_issuer_from_another_runtime() {
+        let key = test_signing_key();
+        assert!(ma_core::cose::sign_as(
+            &key,
+            "did:ma:k51qzi5uqu5dkkciu33khkzbcmxtyhn376i1e83tya8kuy7z9euedzyr5nhoew#room",
+            b"intent",
+        )
+        .is_err());
+    }
+}
 
 #[cfg(test)]
 mod random_bytes_tests {
@@ -615,6 +748,10 @@ pub(super) struct WasmThreadCfg {
     pub(super) runtime_config: std::collections::BTreeMap<String, String>,
     /// Live entity registry, used by local introspection host functions.
     pub(super) entity_registry: EntityRegistry,
+    /// Runtime DID signing key, shared with the COSE host functions.
+    pub(super) signing_key: Arc<ma_core::SigningKey>,
+    /// DID resolver used by `ma_verify` for remote signer runtimes.
+    pub(super) resolver: Arc<crate::doccache::RuntimeDidResolver>,
 }
 
 /// Handles retained by the worker thread to drain plugin side-effects after
@@ -694,6 +831,13 @@ fn build_wasm_plugin(cfg: &WasmThreadCfg) -> Result<WasmThreadState> {
         kubo_url: cfg.kubo_url.clone(),
         handle: cfg.tokio_handle.clone(),
     });
+    let cose = CoseCtx {
+        signing_key: Arc::clone(&cfg.signing_key),
+        resolver: Arc::clone(&cfg.resolver),
+        tokio_handle: cfg.tokio_handle.clone(),
+        issuer: format!("{}#{}", cfg.our_did, cfg.fragment),
+        runtime_did: cfg.our_did.clone(),
+    };
     let host_fns = build_host_functions(
         cfg,
         outbox_ctx_reply,
@@ -705,6 +849,8 @@ fn build_wasm_plugin(cfg: &WasmThreadCfg) -> Result<WasmThreadState> {
             behaviour_queue: behaviour_queue.clone(),
             entity_exists_ctx,
             behaviour,
+            cose_sign: UserData::new(cose.clone()),
+            cose_verify: UserData::new(cose),
         },
     );
 
@@ -737,6 +883,8 @@ struct HostFunctionCtx {
     behaviour_queue: UserData<SetBehaviourCtx>,
     entity_exists_ctx: UserData<EntityExistsCtx>,
     behaviour: UserData<BehaviourCtx>,
+    cose_sign: UserData<CoseCtx>,
+    cose_verify: UserData<CoseCtx>,
 }
 
 fn build_host_functions(
@@ -768,6 +916,14 @@ fn build_host_functions(
                 UserData::new(()),
                 ma_random_bytes_fn,
             ),
+        ),
+        (
+            "ma_sign",
+            Function::new("ma_sign", [PTR], [PTR], ctx.cose_sign, ma_sign_fn),
+        ),
+        (
+            "ma_verify",
+            Function::new("ma_verify", [PTR], [PTR], ctx.cose_verify, ma_verify_fn),
         ),
         (
             "ma_end",

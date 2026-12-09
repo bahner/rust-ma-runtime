@@ -366,6 +366,8 @@ async fn load_entities_and_scheduler(
     our_did: &str,
     endpoint: &Arc<dyn ma_core::MaEndpoint>,
     envelope_tx: &tokio::sync::mpsc::Sender<(String, entity::SendEnvelope)>,
+    signing_key: Arc<ma_core::SigningKey>,
+    resolver: Arc<crate::doccache::RuntimeDidResolver>,
     mut root_cid: Option<String>,
 ) -> Result<EntityStartup> {
     let entity_registry = plugin::new_entity_registry();
@@ -406,6 +408,8 @@ async fn load_entities_and_scheduler(
             envelope_tx: envelope_tx.clone(),
             iroh_node_id: &startup_iroh_node_id,
             started_at: startup_epoch,
+            signing_key: signing_key.clone(),
+            resolver: resolver.clone(),
         })
         .await;
         info!(count = %count, "{}", i18n::t("boot-entity-load-processed"));
@@ -1014,6 +1018,9 @@ impl Boot {
 
         let mut secrets = load_secret_bundle(&self.config)?;
         qa_prepare_bundle_timestamps_for_publish(&mut secrets);
+        let signing_key = secrets
+            .signing_key()
+            .context("failed to derive runtime signing key")?;
         let kubo_resolver: Arc<ma_core::KuboDidResolver> = Arc::new(ma_core::KuboDidResolver::new(
             self.config.kubo_rpc_url.clone(),
         ));
@@ -1054,6 +1061,7 @@ impl Boot {
 
         self.secrets = Some(secrets);
         self.shared_resolver = Some(shared_resolver);
+        self.signing_key = Some(signing_key);
         self.runtime_ipns_key = Some(runtime_ipns_key);
         self.runtime_ipns_id = Some(runtime_ipns_id);
         self.endpoint = Some(endpoint);
@@ -1196,6 +1204,12 @@ impl Boot {
             self.our_did.as_deref().expect("build_identity ran"),
             self.endpoint.as_ref().expect("setup_endpoint ran"),
             &envelope_tx,
+            Arc::new(
+                self.signing_key
+                    .clone()
+                    .expect("setup_endpoint derived the signing key"),
+            ),
+            Arc::clone(self.shared_resolver.as_ref().expect("setup_endpoint ran")),
             self.root_cid.take(),
         )
         .await?;
@@ -1227,11 +1241,9 @@ impl Boot {
         .await;
 
         let signing_key = self
-            .secrets
-            .as_ref()
-            .expect("setup_endpoint ran")
-            .signing_key()
-            .context("failed to derive signing key")?;
+            .signing_key
+            .clone()
+            .expect("setup_endpoint derived the signing key");
 
         // ── Resolve owners: config.yaml + --owner CLI + /grp/owners (union) ──
         // The manifest is the source of truth for owners; config.yaml and

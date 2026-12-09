@@ -55,6 +55,8 @@ struct LocalSideEffectCtx {
     stats: SharedStats,
     shared_config: Arc<RwLock<Config>>,
     entity_creation_gate: Arc<Mutex<()>>,
+    signing_key: Arc<SigningKey>,
+    resolver: Arc<crate::doccache::RuntimeDidResolver>,
 }
 
 async fn register_created_entity(
@@ -350,6 +352,8 @@ async fn handle_create_request(
             started_at,
             runtime_config,
             init_payload: req.init_payload.clone(),
+            signing_key: Arc::clone(&side_effects.signing_key),
+            resolver: Arc::clone(&side_effects.resolver),
         })
         .await;
 
@@ -484,7 +488,7 @@ struct EventLoopState {
     kind_registry: KindRegistry,
     manifest_writer: ManifestWriter,
     our_did: String,
-    signing_key: SigningKey,
+    signing_key: Arc<SigningKey>,
     runtime_ipns_key: [u8; 32],
     runtime_slug: String,
     remote_pin: Option<ma_core::config::RemotePinConfig>,
@@ -549,7 +553,7 @@ impl EventLoopState {
             kind_registry,
             manifest_writer,
             our_did,
-            signing_key,
+            signing_key: Arc::new(signing_key),
             runtime_ipns_key,
             runtime_slug,
             remote_pin,
@@ -678,7 +682,7 @@ impl EventLoopState {
             let acl_snapshot = self.acl.read().await.clone();
             let ctx = crud::CrudHandlerCtx {
                 our_did: Arc::from(self.our_did.as_str()),
-                signing_key: Arc::new(self.signing_key.clone()),
+                signing_key: Arc::clone(&self.signing_key),
                 endpoint: Arc::clone(&self.endpoint),
                 kubo_rpc_url: Arc::from(kubo_url),
                 resolver: Arc::clone(&self.shared_resolver),
@@ -731,7 +735,7 @@ impl EventLoopState {
             );
             let ctx = dispatch::DispatchCtx {
                 our_did: Arc::from(self.our_did.as_str()),
-                signing_key: Arc::new(self.signing_key.clone()),
+                signing_key: Arc::clone(&self.signing_key),
                 endpoint: Arc::clone(&self.endpoint),
                 kubo_rpc_url: Arc::from(kubo_url),
                 resolver: Arc::clone(&self.shared_resolver),
@@ -835,6 +839,8 @@ impl EventLoopState {
             stats: self.stats.clone(),
             shared_config: Arc::clone(&self.shared_config),
             entity_creation_gate: Arc::clone(&self.entity_creation_gate),
+            signing_key: Arc::clone(&self.signing_key),
+            resolver: Arc::clone(&self.shared_resolver),
         };
         let Ok(permit) = self
             .local_plugin_dispatch_gate

@@ -285,6 +285,10 @@ pub struct LoadArgs<'a> {
     pub started_at: u64,
     pub runtime_config: std::collections::BTreeMap<String, String>,
     pub init_payload: Option<Vec<u8>>,
+    /// Runtime DID signing key, shared with the COSE host functions.
+    pub signing_key: std::sync::Arc<ma_core::SigningKey>,
+    /// DID resolver used by `ma_verify` for remote signer runtimes.
+    pub resolver: std::sync::Arc<crate::doccache::RuntimeDidResolver>,
 }
 
 /// Resolve the Wasm bytes and combined behaviour source for
@@ -479,6 +483,8 @@ impl EntityPlugin {
             started_at,
             runtime_config,
             init_payload,
+            signing_key,
+            resolver,
         } = args;
         let kind = kind_node.plugin_kind();
         let wasi = kind_node.wasi();
@@ -539,6 +545,8 @@ impl EntityPlugin {
             parent: node.parent.clone(),
             runtime_config,
             entity_registry,
+            signing_key,
+            resolver,
         };
 
         let (tx, rx) = tokio::sync::mpsc::channel::<EntityMsg>(ENTITY_MAILBOX_CAPACITY);
@@ -1191,6 +1199,21 @@ mod hostile {
             .with_context(|| format!("read lambda-ma fixture '{}'", path.display()))
     }
 
+    fn test_signing_key() -> std::sync::Arc<ma_core::SigningKey> {
+        let did = ma_core::Did::new_url(
+            "k51qzi5uqu5dj9807pbuod1pplf0vxh8m4lfy3ewl9qbm2s8dsf9ugdf9gedhr",
+            None::<String>,
+        )
+        .expect("test DID");
+        std::sync::Arc::new(ma_core::SigningKey::generate(did).expect("test signing key"))
+    }
+
+    fn test_resolver() -> std::sync::Arc<crate::doccache::RuntimeDidResolver> {
+        std::sync::Arc::new(crate::doccache::RuntimeDidResolver::from_resolver(
+            std::sync::Arc::new(ma_core::KuboDidResolver::new("http://127.0.0.1:9")),
+        ))
+    }
+
     async fn load(
         kubo_url: &str,
         fragment: &str,
@@ -1210,6 +1233,8 @@ mod hostile {
             started_at: 0,
             runtime_config: std::collections::BTreeMap::new(),
             init_payload: None,
+            signing_key: test_signing_key(),
+            resolver: test_resolver(),
         })
         .await
     }
@@ -1272,6 +1297,8 @@ mod hostile {
             started_at: 1,
             runtime_config: std::collections::BTreeMap::new(),
             init_payload: None,
+            signing_key: test_signing_key(),
+            resolver: test_resolver(),
         })
         .await
         .expect("scheme actor wasm must load");

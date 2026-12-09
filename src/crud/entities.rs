@@ -38,6 +38,8 @@ fn single_entity_reload_ctx(
         runtime_config,
         reload_shutdown_timeout,
         reload_gate: Arc::new(Semaphore::new(1)),
+        signing_key: Arc::clone(&ctx.signing_key),
+        resolver: Arc::clone(&ctx.resolver),
     }
 }
 
@@ -571,6 +573,8 @@ mod tests {
         kind: &KindNode,
         runtime_base_id: &str,
         entity_registry: &crate::plugin::EntityRegistry,
+        signing_key: Arc<ma_core::SigningKey>,
+        resolver: Arc<crate::doccache::RuntimeDidResolver>,
     ) -> tokio::sync::mpsc::Sender<(String, SendEnvelope)> {
         let (envelope_tx, _envelope_rx) = tokio::sync::mpsc::channel::<(String, SendEnvelope)>(16);
         let (plugin, _) = EntityPlugin::load(crate::plugin::LoadArgs {
@@ -585,6 +589,8 @@ mod tests {
             started_at: 0,
             runtime_config: BTreeMap::new(),
             init_payload: None,
+            signing_key,
+            resolver,
         })
         .await
         .unwrap();
@@ -619,8 +625,18 @@ mod tests {
             let entity_registry = new_entity_registry();
 
             let ids = test_identities();
-            let envelope_tx =
-                spawn_room_plugin(&kubo, &kind, &ids.runtime_did.base_id(), &entity_registry).await;
+            let resolver = Arc::new(crate::doccache::RuntimeDidResolver::from_resolver(
+                Arc::new(ma_core::KuboDidResolver::new("http://127.0.0.1:9")),
+            ));
+            let envelope_tx = spawn_room_plugin(
+                &kubo,
+                &kind,
+                &ids.runtime_did.base_id(),
+                &entity_registry,
+                Arc::new(ids.runtime_signing.clone()),
+                Arc::clone(&resolver),
+            )
+            .await;
 
             let mut endpoint = crate::testkubo::test_endpoint([3u8; 32]).await;
             let _crud_inbox = endpoint.service(ma_core::CRUD_PROTOCOL_ID);
@@ -633,9 +649,7 @@ mod tests {
                 signing_key: Arc::new(ids.runtime_signing),
                 endpoint: Arc::from(endpoint),
                 kubo_rpc_url: Arc::from(kubo.url().to_string()),
-                resolver: Arc::new(crate::doccache::RuntimeDidResolver::from_resolver(
-                    Arc::new(ma_core::KuboDidResolver::new("http://127.0.0.1:9")),
-                )),
+                resolver,
                 outbox_state: None,
                 did_resolve: crate::ipfs::DidResolveSettings::default(),
                 stats: stats.clone(),

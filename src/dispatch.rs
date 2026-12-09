@@ -135,6 +135,8 @@ async fn apply_behaviour_request(req: SetBehaviourRequest, ctx: &DispatchCtx) ->
             started_at,
             runtime_config,
             init_payload: None,
+            signing_key: Arc::clone(&ctx.signing_key),
+            resolver: Arc::clone(&ctx.resolver),
         })
         .await?;
     let plugin = Arc::new(plugin);
@@ -435,6 +437,8 @@ async fn create_entity_from_request(
         started_at,
         runtime_config,
         init_payload: req.init_payload.clone(),
+        signing_key: Arc::clone(&ctx.signing_key),
+        resolver: Arc::clone(&ctx.resolver),
     })
     .await
     {
