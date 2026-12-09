@@ -1277,6 +1277,8 @@ mod hostile {
             "ma_reply".to_string(),
             "ma_send".to_string(),
             "ma_random_bytes".to_string(),
+            "ma_sign".to_string(),
+            "ma_verify".to_string(),
             "ma_set_state".to_string(),
             "ma_ipfs_include".to_string(),
             "ma_create_entity".to_string(),
