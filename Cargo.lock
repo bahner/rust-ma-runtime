@@ -2662,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "ma-runtime"
-version = "0.7.9"
+version = "0.7.10"
 dependencies = [
  "anyhow",
  "async-trait",
