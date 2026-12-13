@@ -483,11 +483,7 @@ pub fn new_kind_registry() -> KindRegistry {
 
 /// Entity fragment names reserved by the runtime system.
 /// These names cannot be used as entity names.
-/// `genesis` is reserved for entities created directly under that exact
-/// fragment name — a runtime convention, not a hardcoded requirement;
-/// other entities of a genesis-attribute kind may still be created under
-/// other names via CRUD/`ma_create_entity`.
-pub const RESERVED_ENTITY_NAMES: &[&str] = &["root", "acl", "scheduler", "runtime", "genesis"];
+pub const RESERVED_ENTITY_NAMES: &[&str] = &["root", "acl", "scheduler"];
 
 /// Outcome of a plugin load — **not** persisted anywhere. Purely the
 /// transient result `EntityPlugin::load` hands back to its caller so it
