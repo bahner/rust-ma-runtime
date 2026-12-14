@@ -1,3 +1,9 @@
+ma-runtime (0.7.11) unstable; urgency=medium
+
+  * Minor patch removing incorrect reserved names
+
+ -- Lars Bahner <bahner@debian.org>  Mon, 14 Dec 2026 03:06:37 +0100
+
 ma-runtime (0.7.10-1) unstable; urgency=medium
 
   * Add relay_urls to ma.yaml
