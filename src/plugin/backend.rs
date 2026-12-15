@@ -527,7 +527,11 @@ struct EntityExistsCtx {
     our_did: String,
 }
 
-// `ma_entity_exists` host function: test whether a local entity fragment is live.
+// `ma_entity_exists` host function: test whether a local actor address is live.
+//
+// True for an exact loaded entity fragment and for a virtual-member fragment
+// routed to a loaded host entity by its `routing` prefix. A virtual member has
+// no entity of its own, but it is addressable as long as its host is loaded.
 //
 // Input is raw UTF-8, either `fragment`, `#fragment`, or this runtime's full
 // `did:ma:...#fragment` DID-URL. Foreign DID-URLs always return false.
@@ -540,9 +544,10 @@ host_fn!(ma_entity_exists_fn(user_data: EntityExistsCtx; input: Vec<u8>) -> Vec<
     let fragment = entity_fragment(&target, &ctx.our_did);
     let registry = ctx.registry.clone();
     drop(ctx);
-    let exists = fragment
-        .as_deref()
-        .is_some_and(|fragment| registry.blocking_read().contains_key(fragment));
+    let exists = fragment.as_deref().is_some_and(|fragment| {
+        let entities = registry.blocking_read();
+        crate::routing::local_actor_exists_in(&entities, fragment)
+    });
     Ok(if exists { b"true".to_vec() } else { b"false".to_vec() })
 });
 

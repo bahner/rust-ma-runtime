@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use ma_core::Did;
 
-use crate::plugin::EntityRegistry;
+use crate::plugin::{EntityPlugin, EntityRegistry};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetRoute {
@@ -46,6 +49,15 @@ pub fn local_actor_url(our_did: &str, fragment: &str) -> String {
 /// reported at load time.
 pub async fn resolve_routed_owner(registry: &EntityRegistry, fragment: &str) -> Option<String> {
     let entities = registry.read().await;
+    resolve_routed_owner_in(&entities, fragment)
+}
+
+/// Synchronous form of [`resolve_routed_owner`] over an already-held registry
+/// map. Used by synchronous host functions such as `ma_entity_exists`.
+pub fn resolve_routed_owner_in(
+    entities: &HashMap<String, Arc<EntityPlugin>>,
+    fragment: &str,
+) -> Option<String> {
     longest_prefix_match(
         entities.iter().filter_map(|(name, entity)| {
             entity
@@ -55,6 +67,16 @@ pub async fn resolve_routed_owner(registry: &EntityRegistry, fragment: &str) -> 
         fragment,
     )
     .map(ToOwned::to_owned)
+}
+
+/// Whether `fragment` names a live local actor: either an exact loaded entity
+/// or a virtual-member fragment routed to a loaded host by its `routing`
+/// prefix.
+pub fn local_actor_exists_in(
+    entities: &HashMap<String, Arc<EntityPlugin>>,
+    fragment: &str,
+) -> bool {
+    entities.contains_key(fragment) || resolve_routed_owner_in(entities, fragment).is_some()
 }
 
 /// Pure longest-prefix match over `(prefix, owner)` pairs.
@@ -110,8 +132,9 @@ fn local_base_did(our_did: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_target, local_actor_url, local_target_fragment, longest_prefix_match,
-        resolve_routed_owner, resolve_sender, TargetRoute,
+        classify_target, local_actor_exists_in, local_actor_url, local_target_fragment,
+        longest_prefix_match, resolve_routed_owner, resolve_routed_owner_in, resolve_sender,
+        TargetRoute,
     };
 
     #[test]
@@ -251,6 +274,15 @@ mod tests {
             Some("bank")
         );
         assert_eq!(resolve_routed_owner(&registry, "silver-123").await, None);
+        let entities = registry.read().await;
+        assert_eq!(
+            resolve_routed_owner_in(&entities, "gold-123").as_deref(),
+            Some("bank")
+        );
+        assert!(local_actor_exists_in(&entities, "bank"));
+        assert!(local_actor_exists_in(&entities, "gold-123"));
+        assert!(!local_actor_exists_in(&entities, "silver-123"));
+        drop(entities);
         assert_eq!(
             resolve_sender(&registry, "bank", Some("gold-123"))
                 .await

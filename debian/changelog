@@ -1,8 +1,9 @@
-ma-runtime (0.7.12) UNRELEASED; urgency=medium
+ma-runtime (0.7.13) unstable; urgency=medium
 
   * 間.link helpers from ma-core
+  * ma-entity-exists? is now routing aware 
 
- -- Lars Bahner <bahner@debian.org>  Tue, 15 Dec 2026 17:50:59 +0100
+ -- Lars Bahner <bahner@debian.org>  Tue, 15 Dec 2026 22:08:03 +0100
 
 ma-runtime (0.7.11) unstable; urgency=medium
 
