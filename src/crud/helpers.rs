@@ -12,7 +12,7 @@ use ma_core::{
 };
 use noyalib::compat::serde_yaml;
 use tokio::sync::Semaphore;
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 
 use crate::entity::{EntityNode, KindNode, KindTree, RuntimeManifest};
 
@@ -1174,7 +1174,11 @@ async fn send_crud_reply_raw(
             info!(to = %incoming.from, reply_to = %incoming.id, "CRUD reply sent");
         }
         Err(err) => {
-            debug!(error = %err, to = %incoming.from, "CRUD reply delivery failed");
+            warn!(
+                error = %format!("{err:#}"),
+                to = %incoming.from,
+                "CRUD reply delivery failed"
+            );
         }
     }
     Ok(())

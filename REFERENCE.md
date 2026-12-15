@@ -476,6 +476,12 @@ like `/config/start`.
 | `/entities/<name>/acl` | Get ACL name | Set ACL name | Clear ACL name |
 | `/entities/<name>/<field>` | Get a leaf field | — | — |
 
+Deleting an entity delivers `:shutdown` while the entity's routing host is
+still registered, terminates its worker, waits briefly for queued plugin
+envelopes to drain, then removes the manifest entry. Pending entity state is
+discarded; the shutdown hook exists so an entity can announce cleanup messages
+(for example faucet item departures) before it disappears.
+
 #### Kinds
 
 | Path | GET | SET | DELETE |

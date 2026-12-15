@@ -930,6 +930,30 @@ impl EntityPlugin {
         self.shutdown_signal_save(kubo_url, backstop, false).await
     }
 
+    /// Deliver the entity's `:shutdown` signal before deleting it. The entity
+    /// state is being discarded, so pending bytes are not persisted; the signal
+    /// runs only so the entity can emit cleanup messages (for example a faucet
+    /// announcing departures for its virtual items).
+    pub async fn shutdown_for_delete(&self, backstop: std::time::Duration) -> Result<()> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.tx
+            .try_send(EntityMsg::Shutdown {
+                require_signal_success: false,
+                reply: reply_tx,
+            })
+            .map_err(|e| anyhow!("entity '{}' worker queue unavailable: {e}", self.fragment))?;
+        match tokio::time::timeout(backstop, reply_rx).await {
+            Ok(Ok(Ok(_pending))) => Ok(()),
+            Ok(Ok(Err(e))) => Err(e),
+            Ok(Err(_)) => Err(anyhow!("entity '{}' dropped Shutdown reply", self.fragment)),
+            Err(_) => Err(anyhow!(
+                "entity '{}' Shutdown timed out after {}s (worker wedged?)",
+                self.fragment,
+                backstop.as_secs()
+            )),
+        }
+    }
+
     /// Stop this entity's worker thread after it has been removed from the
     /// live registry or superseded by a replacement plugin.
     pub fn terminate_worker(&self) {

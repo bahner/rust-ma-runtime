@@ -30,7 +30,7 @@ use crate::ipfs::IpfsServiceState;
 use crate::manifest::ManifestWriter;
 use crate::plugin::{EntityPlugin, EntityRegistry};
 use crate::routing::{
-    local_actor_url, local_target_fragment, resolve_routed_owner, resolve_sender,
+    local_actor_url, local_target_fragment, resolve_routed_owner, resolve_sender_in,
 };
 use crate::status::SharedStats;
 use crate::{bootstrap, crud, dispatch, i18n, ipfs, status};
@@ -708,7 +708,12 @@ impl EventLoopState {
                 .await
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("crud handler timed out")))
                 {
-                    warn!(error = %err, from = %message.from, "{}", i18n::t("crud-message-rejected"));
+                    warn!(
+                        error = %format!("{err:#}"),
+                        from = %message.from,
+                        "{}",
+                        i18n::t("crud-message-rejected")
+                    );
                 }
                 message.content.zeroize();
                 message.signature.zeroize();
@@ -775,26 +780,36 @@ impl EventLoopState {
     // the event loop and starve CRUD/kinds/status processing.
     async fn drain_plugin_envelopes(&mut self, kubo_url: &str) {
         let mut drained_plugin_envelopes = 0usize;
-        for _ in 0..PLUGIN_OUTBOX_DRAIN_BUDGET {
-            let Ok((caller, env)) = self.envelope_rx.try_recv() else {
-                break;
-            };
-            drained_plugin_envelopes += 1;
-            let Some(sender) =
-                resolve_sender(&self.entity_registry, &caller, env.sender.as_deref()).await
-            else {
-                warn!(
-                    caller = %caller,
-                    requested = ?env.sender,
-                    to = %env.to,
-                    "plugin envelope sender is not owned by the caller; dropped"
-                );
-                continue;
-            };
-            let msg_type = env
-                .message_type
-                .clone()
-                .unwrap_or_else(|| MESSAGE_TYPE_MESSAGE.to_string());
+        let mut validated = Vec::new();
+        {
+            // Resolve every drained sender while the registry is still intact.
+            // A concurrent entity delete waits for this read guard before
+            // removing the host, so shutdown departures queued by the entity
+            // cannot lose their routing-host attribution mid-drain.
+            let entities = self.entity_registry.read().await;
+            for _ in 0..PLUGIN_OUTBOX_DRAIN_BUDGET {
+                let Ok((caller, env)) = self.envelope_rx.try_recv() else {
+                    break;
+                };
+                drained_plugin_envelopes += 1;
+                let Some(sender) = resolve_sender_in(&entities, &caller, env.sender.as_deref())
+                else {
+                    warn!(
+                        caller = %caller,
+                        requested = ?env.sender,
+                        to = %env.to,
+                        "plugin envelope sender is not owned by the caller; dropped"
+                    );
+                    continue;
+                };
+                let msg_type = env
+                    .message_type
+                    .clone()
+                    .unwrap_or_else(|| MESSAGE_TYPE_MESSAGE.to_string());
+                validated.push((sender, env, msg_type));
+            }
+        }
+        for (sender, env, msg_type) in validated {
             if let Some(target_fragment) = local_target_fragment(&env.to, &self.our_did) {
                 self.dispatch_envelope_locally(sender, target_fragment, env, msg_type, kubo_url)
                     .await;

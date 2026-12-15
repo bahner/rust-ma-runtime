@@ -308,6 +308,9 @@ pub struct ReplyRequest {
 /// anything a `KindNode` declares.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KindNode {
+    /// Optional on input for a single-kind CRUD upsert: the CRUD path names
+    /// the protocol, so `handle_kinds_ns` fills an omitted value from it.
+    #[serde(default)]
     pub protocol: String,
     /// IPLD link to the compiled Wasm module bytes shared by every entity of
     /// this kind. **Optional** — absent for kinds where each entity supplies
@@ -340,6 +343,7 @@ pub struct KindNode {
     pub behaviour_chain: Vec<IpldLink>,
     /// Host functions the runtime makes available to plugins of this kind.
     /// Principle of least privilege: only register what the kind actually needs.
+    #[serde(default)]
     pub host_functions: Vec<String>,
     /// Kind attributes. Required keys: `stateful` (bool), `wasi` (bool).
     /// `stateful: true` means the runtime must load/persist state around

@@ -20,6 +20,25 @@ async fn reload_shutdown_timeout(ctx: &CrudHandlerCtx) -> std::time::Duration {
     super::config::wasm_reload_shutdown_timeout(&cfg)
 }
 
+/// Wait until the plugin outbox channel is empty (all queued envelopes have
+/// been dequeued and therefore sender-validated by the event loop). Bounded so
+/// a wedged event loop cannot make CRUD deletion hang forever.
+async fn wait_for_envelope_drain(
+    tx: &tokio::sync::mpsc::Sender<(String, crate::entity::SendEnvelope)>,
+    timeout: std::time::Duration,
+) {
+    let deadline = tokio::time::Instant::now() + timeout;
+    while tx.capacity() < tx.max_capacity() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    if tx.capacity() < tx.max_capacity() {
+        tracing::warn!(
+            queued = tx.max_capacity() - tx.capacity(),
+            "entity deletion: plugin outbox still had queued envelopes after drain wait"
+        );
+    }
+}
+
 /// Build a reload context gated to a single concurrent reload, for CRUD paths
 /// that reload exactly one entity (as opposed to a kind-wide overlay reload).
 fn single_entity_reload_ctx(
@@ -148,9 +167,24 @@ async fn handle_entity_delete(
     if !manifest.entities.contains_key(name) {
         return send_crud_error(message, reply_type, ctx, "entity-not-found").await;
     }
-    let removed = ctx.entity_registry.write().await.remove(name);
-    if let Some(entity) = removed {
+    let entity = ctx.entity_registry.read().await.get(name).cloned();
+    if let Some(entity) = entity {
+        // Run the entity's :shutdown hook while its routing prefix is still
+        // registered so virtual-member departures can be attributed and
+        // delivered before the host disappears.
+        if let Err(err) = entity
+            .shutdown_for_delete(std::time::Duration::from_secs(5))
+            .await
+        {
+            tracing::warn!(
+                name = %name,
+                error = %format!("{err:#}"),
+                "entity shutdown signal failed before delete; continuing"
+            );
+        }
         entity.terminate_worker();
+        wait_for_envelope_drain(&ctx.envelope_tx, std::time::Duration::from_secs(2)).await;
+        ctx.entity_registry.write().await.remove(name);
     }
     let new_root = with_manifest_crud(ctx, |m| {
         m.entities.remove(name);

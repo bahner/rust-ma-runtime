@@ -70,52 +70,7 @@ pub(super) async fn handle_kinds_ns(
         }
         // SET /kinds/<protocol> <cid> → upsert kind
         (Some(""), [CborValue::Text(raw)]) => {
-            let cid = crate::kubo::dag_resolve(&ctx.kubo_rpc_url, raw).await?;
-            let raw_kind: KindNode = crate::kubo::dag_get(&ctx.kubo_rpc_url, &cid)
-                .await
-                .with_context(|| format!("fetching kind node for '{protocol_id}'"))?;
-            let manifest = load_manifest(ctx).await?;
-            let kind_node = if raw_kind.extends.is_some() {
-                crate::entity::resolve_kind_extends(&ctx.kubo_rpc_url, &manifest, raw_kind).await?
-            } else {
-                raw_kind
-            };
-            if let Err(error) = crate::entity::routing_prefix_from_attributes(&kind_node.attributes)
-            {
-                tracing::warn!(
-                    protocol = %protocol_id,
-                    error = %error,
-                    "{}",
-                    crate::i18n::t("routing-prefix-invalid")
-                );
-                return send_crud_i18n_error(message, reply_type, ctx, "routing-prefix-invalid")
-                    .await;
-            }
-            with_manifest_crud(ctx, |m| {
-                m.kinds.insert_protocol(&protocol_id, IpldLink::new(&cid));
-                Ok(())
-            })
-            .await?;
-            ctx.kind_registry
-                .write()
-                .await
-                .insert(protocol_id.clone(), Arc::new(kind_node));
-            match runtime_config_snapshot(ctx).await {
-                Ok(runtime_config) => {
-                    match spawn_kind_dependency_reloads(&protocol_id, ctx, runtime_config).await {
-                        Ok(reload_count) => {
-                            tracing::info!(protocol = %protocol_id, reload_count, "kind dependents scheduled for reload");
-                        }
-                        Err(e) => {
-                            tracing::warn!(protocol = %protocol_id, error = %e, "failed to schedule kind dependent reloads");
-                        }
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(protocol = %protocol_id, error = %e, "failed to build runtime config for kind dependent reloads");
-                }
-            }
-            send_crud_ok_cid(message, reply_type, ctx, &cid).await
+            upsert_kind(message, &protocol_id, raw, reply_type, ctx).await
         }
         // DELETE /kinds/<protocol> → remove kind
         (Some(""), []) => {
@@ -133,6 +88,104 @@ pub(super) async fn handle_kinds_ns(
         }
         _ => Err(anyhow!("unknown kinds operation")),
     }
+}
+
+async fn upsert_kind(
+    message: &ma_core::Message,
+    protocol_id: &str,
+    raw: &str,
+    reply_type: &str,
+    ctx: &CrudHandlerCtx,
+) -> Result<()> {
+    let cid = crate::kubo::dag_resolve(&ctx.kubo_rpc_url, raw).await?;
+    let mut raw_kind: KindNode = match crate::kubo::dag_get(&ctx.kubo_rpc_url, &cid).await {
+        Ok(kind) => kind,
+        Err(err) => {
+            tracing::warn!(
+                protocol = %protocol_id,
+                cid = %cid,
+                error = %format!("{err:#}"),
+                "failed to load kind node"
+            );
+            return send_crud_error(
+                message,
+                reply_type,
+                ctx,
+                &format!("kind-node-invalid: {err:#}"),
+            )
+            .await;
+        }
+    };
+    if raw_kind.protocol.is_empty() {
+        raw_kind.protocol = protocol_id.to_string();
+    } else if raw_kind.protocol != protocol_id {
+        return send_crud_error(
+            message,
+            reply_type,
+            ctx,
+            &format!(
+                "kind-protocol-mismatch: path '{protocol_id}', node '{}'",
+                raw_kind.protocol
+            ),
+        )
+        .await;
+    }
+    let manifest = load_manifest(ctx).await?;
+    let kind_node = if raw_kind.extends.is_some() {
+        match crate::entity::resolve_kind_extends(&ctx.kubo_rpc_url, &manifest, raw_kind).await {
+            Ok(kind) => kind,
+            Err(err) => {
+                tracing::warn!(
+                    protocol = %protocol_id,
+                    error = %format!("{err:#}"),
+                    "failed to resolve kind extends chain"
+                );
+                return send_crud_error(
+                    message,
+                    reply_type,
+                    ctx,
+                    &format!("kind-extends-invalid: {err:#}"),
+                )
+                .await;
+            }
+        }
+    } else {
+        raw_kind
+    };
+    if let Err(error) = crate::entity::routing_prefix_from_attributes(&kind_node.attributes) {
+        tracing::warn!(
+            protocol = %protocol_id,
+            error = %error,
+            "{}",
+            crate::i18n::t("routing-prefix-invalid")
+        );
+        return send_crud_i18n_error(message, reply_type, ctx, "routing-prefix-invalid").await;
+    }
+    with_manifest_crud(ctx, |m| {
+        m.kinds.insert_protocol(protocol_id, IpldLink::new(&cid));
+        Ok(())
+    })
+    .await?;
+    ctx.kind_registry
+        .write()
+        .await
+        .insert(protocol_id.to_string(), Arc::new(kind_node));
+    match runtime_config_snapshot(ctx).await {
+        Ok(runtime_config) => {
+            match spawn_kind_dependency_reloads(protocol_id, ctx, runtime_config).await {
+                Ok(reload_count) => {
+                    tracing::info!(protocol = %protocol_id, reload_count, "kind dependents scheduled for reload");
+                }
+                Err(e) => {
+                    tracing::warn!(protocol = %protocol_id, error = %e, "failed to schedule kind dependent reloads");
+                }
+            }
+        }
+        Err(e) => {
+            tracing::warn!(protocol = %protocol_id, error = %e, "failed to build runtime config for kind dependent reloads");
+        }
+    }
+    send_crud_ok_cid(message, reply_type, ctx, &cid).await
 }
 
 async fn apply_kinds_tree(

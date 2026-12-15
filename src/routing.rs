@@ -103,13 +103,17 @@ fn longest_prefix_match<'a>(
     best.map(|(_, name)| name)
 }
 
-/// Resolve the effective sender for an outbound plugin envelope.
+/// Resolve the effective sender for an outbound plugin envelope over an
+/// already-held registry map.
 ///
 /// `caller` is the plugin's own entity fragment. `requested` is the optional
 /// sender fragment supplied by the plugin (for a virtual member). A plugin may
 /// send as itself, or as any member routed to itself; anything else is rejected.
-pub async fn resolve_sender(
-    registry: &EntityRegistry,
+/// The event loop validates a drained batch under one read guard so a
+/// concurrent entity deletion cannot remove the routing host between dequeue
+/// and sender validation.
+pub fn resolve_sender_in(
+    entities: &HashMap<String, Arc<EntityPlugin>>,
     caller: &str,
     requested: Option<&str>,
 ) -> Option<String> {
@@ -119,7 +123,7 @@ pub async fn resolve_sender(
     if sender == caller {
         return Some(caller.to_string());
     }
-    match resolve_routed_owner(registry, sender).await {
+    match resolve_routed_owner_in(entities, sender) {
         Some(owner) if owner == caller => Some(sender.to_string()),
         _ => None,
     }
@@ -133,7 +137,7 @@ fn local_base_did(our_did: &str) -> String {
 mod tests {
     use super::{
         classify_target, local_actor_exists_in, local_actor_url, local_target_fragment,
-        longest_prefix_match, resolve_routed_owner, resolve_routed_owner_in, resolve_sender,
+        longest_prefix_match, resolve_routed_owner, resolve_routed_owner_in, resolve_sender_in,
         TargetRoute,
     };
 
@@ -283,18 +287,17 @@ mod tests {
         assert!(local_actor_exists_in(&entities, "gold-123"));
         assert!(!local_actor_exists_in(&entities, "silver-123"));
         drop(entities);
+        let entities = registry.read().await;
         assert_eq!(
-            resolve_sender(&registry, "bank", Some("gold-123"))
-                .await
-                .as_deref(),
+            resolve_sender_in(&entities, "bank", Some("gold-123")).as_deref(),
             Some("gold-123")
         );
         assert_eq!(
-            resolve_sender(&registry, "bank", Some("silver-123")).await,
+            resolve_sender_in(&entities, "bank", Some("silver-123")),
             None
         );
         assert_eq!(
-            resolve_sender(&registry, "bank", None).await.as_deref(),
+            resolve_sender_in(&entities, "bank", None).as_deref(),
             Some("bank")
         );
     }
