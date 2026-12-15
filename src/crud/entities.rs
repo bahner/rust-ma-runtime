@@ -220,6 +220,19 @@ async fn handle_entity_upsert(
     // ACL gate: caller must hold the entity's kind protocol ID as a capability.
     check_entity_management_cap(message, ctx, &[entity_node.kind.as_str()]).await?;
     let kind_node = resolve_kind_node_for_upsert(ctx, entity_node.kind.as_str()).await?;
+    let routing = match &kind_node {
+        Some(kind_node) => crate::entity::routing_prefix_for(kind_node, &entity_node),
+        None => crate::entity::routing_prefix_from_attributes(&entity_node.attributes),
+    };
+    if let Err(error) = routing {
+        tracing::warn!(
+            name = %name,
+            error = %error,
+            "{}",
+            crate::i18n::t("routing-prefix-invalid")
+        );
+        return send_crud_i18n_error(message, reply_type, ctx, "routing-prefix-invalid").await;
+    }
 
     // Genesis rule (hardcoded, cross-cutting — see
     // `entity::is_genesis_entity`'s doc comment): entity-level

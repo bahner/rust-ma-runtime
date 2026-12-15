@@ -60,6 +60,7 @@ wrong-crud-protocol = λανθασμένο πρωτόκολλο CRUD: %type%
 entity-name-invalid = το όνομα entity πρέπει να είναι εκτυπώσιμο UTF-8
 reserved-entity-name = το όνομα entity '%name%' είναι δεσμευμένο
 genesis-kind-owner-only = Μόνο ο ιδιοκτήτης του ma runtime μπορεί να δημιουργήσει entity τύπου genesis
+routing-prefix-invalid = Μη έγκυρο πρόθεμα δρομολόγησης; χρησιμοποιήστε μια μη κενή συμβολοσειρά χωρίς '#', '/' ή κενά
 
 # IPv6 config
 ipv6-enabled = Το IPv6 είναι ενεργό — δέσμευση και σε IPv4 και σε IPv6

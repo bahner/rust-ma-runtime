@@ -181,7 +181,11 @@ and registers the mandatory actor inbox — plus the optional IPFS publisher and
 CRUD meta-services — on an iroh QUIC endpoint:
 
 - **`/ma/inbox/0.0.1`** — routes messages to named entities (Wasm plugins or
-  compiled-in native actors) and handles liveness probes.
+  compiled-in native actors) and handles liveness probes. Kinds and entities
+  can also declare an optional `attributes.routing` prefix to host virtual
+  member fragments such as `did:ma:<runtime>#gold-123`; the host receives the
+  full `msg.to` and may send or reply as a member with `ma_send`/`ma_reply`'s
+  optional `sender` field.
 - **`/ma/crud/0.0.1`** — manages the live entity system: create, update,
   delete entities and kinds; read and write runtime config.
 - **`/ma/ipfs/0.0.1`** — receives signed publish requests from browser actors

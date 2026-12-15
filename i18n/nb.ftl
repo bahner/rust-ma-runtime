@@ -60,6 +60,7 @@ wrong-crud-protocol = feil CRUD-protokoll: %type%
 entity-name-invalid = entity-navn må være skrivbart UTF-8
 reserved-entity-name = entity-navn '%name%' er reservert
 genesis-kind-owner-only = Bare en runtime-eier kan opprette en entity av typen genesis
+routing-prefix-invalid = Ugyldig routing-prefiks; bruk en ikke-tom streng uten '#', '/' eller mellomrom
 
 # IPv6 config
 ipv6-enabled = IPv6 aktivert — lytter på både IPv4 og IPv6

@@ -164,6 +164,7 @@ ma-create-entity-invalid-behaviour = ma_create_entity: itọkasi behaviour ko wu
 crud-message-rejected = Ifiranṣẹ CRUD ti kọ
 inbox-message-rejected = Ifiranṣẹ inbox ti kọ
 genesis-kind-owner-only = Oniwun runtime nikan le ṣẹda entity ti genesis kind
+routing-prefix-invalid = Aṣa ipa-ọ̀nà kò tọ́; lo okun ti kò ṣofo láìsí '#', '/' tàbí àyè
 
 runtime-root-published = Gbingbong runtime ti wà jáde sí IPNS
 runtime-root-publish-failed = Kuna lati tẹjade gbingbong runtime sí IPNS

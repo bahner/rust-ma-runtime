@@ -59,6 +59,7 @@ wrong-crud-protocol = پروتکل CRUD نادرست است: %type%
 entity-name-invalid = نام موجودیت باید UTF-8 قابل چاپ باشد
 reserved-entity-name = نام موجودیت '%name%' رزرو شده است
 genesis-kind-owner-only = فقط مالک runtime می‌تواند موجودیتی از kind پیدایشی بسازد
+routing-prefix-invalid = پیشوند مسیریابی نامعتبر است؛ از رشته‌ای غیرخالی بدون '#'، '/' یا فاصله استفاده کنید
 
 # IPv6 config
 ipv6-enabled = IPv6 فعال شد — اتصال هم به IPv4 و هم IPv6 انجام می‌شود

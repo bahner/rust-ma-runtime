@@ -60,6 +60,7 @@ wrong-crud-protocol = yanlış CRUD protokolü: %type%
 entity-name-invalid = entity adı yazdırılabilir UTF-8 olmalıdır
 reserved-entity-name = entity adı '%name%' ayrılmıştır
 genesis-kind-owner-only = Yalnızca runtime sahibi genesis türünde bir entity oluşturabilir
+routing-prefix-invalid = Yönlendirme öneki geçersiz; '#', '/' veya boşluk içermeyen boş olmayan bir dize kullanın
 
 # IPv6 config
 ipv6-enabled = IPv6 etkin — hem IPv4 hem de IPv6 üzerinde dinleniyor

@@ -60,6 +60,7 @@ wrong-crud-protocol = rong CRUD protokol: %type%
 entity-name-invalid = di entity name haffi be printable UTF-8
 reserved-entity-name = di entity name '%name%' reserved
 genesis-kind-owner-only = Ongle a runtime Owner can mek a entity a genesis kind
+routing-prefix-invalid = Routing prefix nuh valid; use a non-empty string widout '#', '/' or space
 
 # IPv6 config
 ipv6-enabled = IPv6 enable — a bind IPv4 an IPv6 baat

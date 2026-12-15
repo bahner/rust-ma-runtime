@@ -60,6 +60,7 @@ wrong-crud-protocol = 錯誤的 CRUD 協議：%type%
 entity-name-invalid = entity 名稱必須是可列印的 UTF-8
 reserved-entity-name = entity 名稱 '%name%' 已被保留
 genesis-kind-owner-only = 只有 runtime 擁有者才能建立 genesis 類型的 entity
+routing-prefix-invalid = 路由前綴無效；請使用非空字串，且不得包含 '#'、'/' 或空白字元
 
 # IPv6 config
 ipv6-enabled = IPv6 已啟用 — 同時繫結 IPv4 與 IPv6

@@ -545,6 +545,23 @@ ma --gen-root-cid my-bootstrap.yaml
 Update `root_cid` in `ma.yaml` and restart.  Now you can create entities
 with `kind: /my/greeter/0.0.1`.
 
+### Routed virtual members
+
+A kind or entity can host virtual member fragments by declaring a routing
+prefix in its `attributes`:
+
+```yaml
+attributes:
+  routing: gold-
+```
+
+Messages to `did:ma:<your-runtime>#gold-123` are then delivered to the host
+entity with `msg.to` intact, instead of returning `unknown entity fragment`.
+Exact entity names take precedence, and the longest matching prefix wins.
+Hosts can send or reply as a member by setting the optional `sender` field to
+the bare member fragment (`gold-123`) in `ma_send` or `ma_reply`. The prefix
+must be non-empty and must not contain `#`, `/` or whitespace.
+
 The [ma-python](https://github.com/bahner/ma-python) repository has working
 examples for counter, fortune, register, and set — all production
 plugins used in the standard bootstrap.

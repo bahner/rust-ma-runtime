@@ -60,6 +60,7 @@ wrong-crud-protocol = 잘못된 CRUD 프로토콜: %type%
 entity-name-invalid = entity 이름은 출력 가능한 UTF-8이어야 합니다
 reserved-entity-name = entity 이름 '%name%'은 예약되어 있습니다
 genesis-kind-owner-only = genesis 종류의 entity는 runtime 소유자만 생성할 수 있습니다
+routing-prefix-invalid = 라우팅 접두사가 잘못되었습니다. '#', '/' 또는 공백이 없는 비어 있지 않은 문자열을 사용하세요
 
 # IPv6 config
 ipv6-enabled = IPv6 활성화됨 — IPv4 및 IPv6 모두 바인딩 중

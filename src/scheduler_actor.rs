@@ -388,10 +388,24 @@ fn cbor_text_or_debug(value: &CborValue) -> String {
 }
 
 fn schedules_for_owner(registry: &ScheduleRegistry, owner: &str) -> Vec<String> {
-    registry
-        .snapshot()
-        .into_iter()
+    let records = registry.snapshot();
+    let exact: Vec<String> = records
+        .iter()
         .filter(|record| record.owner == owner)
+        .map(|record| record.name.clone())
+        .collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    // A routed host may reply as its own fragment rather than as the member
+    // that registered the schedule. Fall back to schedules on the same
+    // runtime so the failing job is still named in the log.
+    let Some(base) = owner.split('#').next() else {
+        return Vec::new();
+    };
+    records
+        .into_iter()
+        .filter(|record| record.owner.split('#').next() == Some(base))
         .map(|record| record.name)
         .collect()
 }
@@ -730,8 +744,9 @@ mod tests {
 
     use super::{
         encode_call, is_verb_request, list_dispatch_result, log_scheduled_reply, native_actor,
-        parse_schedule_request, schedule_call_value, scheduler_help_text, RegistrationCommit,
-        ScheduleRecord, ScheduleRegistry, ScheduledReplyOutcome, SCHEDULER_KIND,
+        parse_schedule_request, schedule_call_value, scheduler_help_text, schedules_for_owner,
+        RegistrationCommit, ScheduleRecord, ScheduleRegistry, ScheduledReplyOutcome,
+        SCHEDULER_KIND,
     };
     use crate::entity::{CastInput, EntityNode, Evaluator, KindNode, PluginMsg};
     use crate::plugin::{new_entity_registry, EntityPlugin};
@@ -999,6 +1014,27 @@ mod tests {
                 ("did:ma:a#e".to_string(), "beta".to_string()),
                 ("did:ma:b#e".to_string(), "zulu".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn schedules_for_owner_falls_back_to_same_runtime_for_routed_host_replies() {
+        let registry = ScheduleRegistry::new();
+        let key = "did:ma:abc#gold-123-grow";
+        let attempt = registry.begin_registration(key, record("grow", "did:ma:abc#gold-123"));
+        registry.commit_registration(key, attempt.version, uuid::Uuid::nil());
+
+        assert_eq!(
+            schedules_for_owner(&registry, "did:ma:abc#gold-123"),
+            vec!["grow".to_string()]
+        );
+        assert_eq!(
+            schedules_for_owner(&registry, "did:ma:abc#bank"),
+            vec!["grow".to_string()]
+        );
+        assert_eq!(
+            schedules_for_owner(&registry, "did:ma:other#bank"),
+            Vec::<String>::new()
         );
     }
 

@@ -609,13 +609,14 @@ pub fn effective_attribute<'a>(
         .or_else(|| kind.attributes.get(key))
 }
 
-/// Resolve the effective routing prefix for an entity, if any.
+/// Validate and normalise `attributes.routing` from one attribute map.
 ///
-/// A kind or entity may declare `attributes.routing` as a non-empty string.
-/// Fragments beginning with that prefix are routed to the entity as virtual
-/// members. The prefix must be a plain string without `#`, `/` or whitespace.
-pub fn routing_prefix_for(kind: &KindNode, entity: &EntityNode) -> anyhow::Result<Option<String>> {
-    let Some(value) = effective_attribute(kind, entity, "routing") else {
+/// Returns `Ok(None)` when the attribute is absent. The prefix must be a
+/// non-empty string without `#`, `/` or whitespace.
+pub fn routing_prefix_from_attributes(
+    attributes: &BTreeMap<String, serde_json::Value>,
+) -> anyhow::Result<Option<String>> {
+    let Some(value) = attributes.get("routing") else {
         return Ok(None);
     };
     let Some(raw) = value.as_str() else {
@@ -629,6 +630,19 @@ pub fn routing_prefix_for(kind: &KindNode, entity: &EntityNode) -> anyhow::Resul
         anyhow::bail!("routing prefix '{prefix}' must not contain '#', '/' or whitespace");
     }
     Ok(Some(prefix.to_string()))
+}
+
+/// Resolve the effective routing prefix for an entity, if any.
+///
+/// A kind or entity may declare `attributes.routing` as a non-empty string;
+/// the entity's own value overrides the kind's. Fragments beginning with that
+/// prefix are routed to the entity as virtual members. The prefix must be a
+/// plain string without `#`, `/` or whitespace.
+pub fn routing_prefix_for(kind: &KindNode, entity: &EntityNode) -> anyhow::Result<Option<String>> {
+    if let Some(prefix) = routing_prefix_from_attributes(&entity.attributes)? {
+        return Ok(Some(prefix));
+    }
+    routing_prefix_from_attributes(&kind.attributes)
 }
 
 /// Whether `entity` (of `kind`) is marked as a genesis/tree-root entity —
@@ -980,6 +994,16 @@ mod tests {
                 "routing value {value} should be rejected"
             );
         }
+    }
+
+    #[test]
+    fn routing_prefix_rejects_invalid_entity_override() {
+        let kind = plain_kind_node();
+        let mut entity = plain_entity_node();
+        entity
+            .attributes
+            .insert("routing".to_string(), serde_json::json!("bad prefix"));
+        assert!(routing_prefix_for(&kind, &entity).is_err());
     }
 
     #[test]

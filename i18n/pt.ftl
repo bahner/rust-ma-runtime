@@ -60,6 +60,7 @@ wrong-crud-protocol = protocolo CRUD incorreto: %type%
 entity-name-invalid = o nome da entity deve ser UTF-8 imprimível
 reserved-entity-name = o nome da entity '%name%' está reservado
 genesis-kind-owner-only = Apenas um proprietário do runtime pode criar um entity do tipo genesis
+routing-prefix-invalid = Prefixo de roteamento inválido; use uma string não vazia sem '#', '/' ou espaços
 
 # IPv6 config
 ipv6-enabled = IPv6 ativado — vinculando IPv4 e IPv6 simultaneamente

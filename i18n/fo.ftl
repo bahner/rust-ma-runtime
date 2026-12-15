@@ -60,6 +60,7 @@ wrong-crud-protocol = rang CRUD-protokoll: %type%
 entity-name-invalid = entity-navnið skal vera prentbært UTF-8
 reserved-entity-name = entity-navnið '%name%' er fyrirvara
 genesis-kind-owner-only = Bara ein runtime-eigari kann stovna eina entity av slagnum genesis
+routing-prefix-invalid = Ógildur routing-forskeyti; brúka ein stong uttan '#', '/' ella millumrúm
 
 # IPv6 config
 ipv6-enabled = IPv6 virkjað — bindar bæði IPv4 og IPv6

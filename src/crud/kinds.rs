@@ -80,6 +80,17 @@ pub(super) async fn handle_kinds_ns(
             } else {
                 raw_kind
             };
+            if let Err(error) = crate::entity::routing_prefix_from_attributes(&kind_node.attributes)
+            {
+                tracing::warn!(
+                    protocol = %protocol_id,
+                    error = %error,
+                    "{}",
+                    crate::i18n::t("routing-prefix-invalid")
+                );
+                return send_crud_i18n_error(message, reply_type, ctx, "routing-prefix-invalid")
+                    .await;
+            }
             with_manifest_crud(ctx, |m| {
                 m.kinds.insert_protocol(&protocol_id, IpldLink::new(&cid));
                 Ok(())

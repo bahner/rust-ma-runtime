@@ -60,6 +60,7 @@ wrong-crud-protocol = nepareizs CRUD protokols: %type%
 entity-name-invalid = entity nosaukumam jābūt drukājamam UTF-8
 reserved-entity-name = entity nosaukums '%name%' ir rezervēts
 genesis-kind-owner-only = Tikai runtime īpašnieks var izveidot genesis tipa entity
+routing-prefix-invalid = Nederīgs maršrutēšanas prefikss; izmantojiet ne tukšu virkni bez '#', '/' vai atstarpēm
 
 # IPv6 config
 ipv6-enabled = IPv6 iespējots — saista gan IPv4, gan IPv6

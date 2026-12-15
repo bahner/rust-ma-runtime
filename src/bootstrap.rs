@@ -361,6 +361,12 @@ pub async fn apply_kinds_tree_overlay(
                 raw_kind.protocol
             ));
         }
+        if let Err(error) = crate::entity::routing_prefix_from_attributes(&raw_kind.attributes) {
+            return Err(anyhow!(
+                "{}: {protocol}: {error}",
+                crate::i18n::t("routing-prefix-invalid")
+            ));
+        }
         candidate_manifest
             .kinds
             .insert_protocol(&protocol, link.clone());
@@ -686,6 +692,35 @@ pub struct LoadEntitiesArgs<'a> {
     pub resolver: std::sync::Arc<crate::doccache::RuntimeDidResolver>,
 }
 
+fn log_routing_prefix(
+    routing_prefixes: &mut HashMap<String, String>,
+    name: &str,
+    kind_node: &KindNode,
+    node: &EntityNode,
+) {
+    match crate::entity::routing_prefix_for(kind_node, node) {
+        Ok(Some(prefix)) => {
+            if let Some(existing) = routing_prefixes.insert(prefix.clone(), name.to_string()) {
+                tracing::warn!(
+                    prefix = %prefix,
+                    first = %existing,
+                    second = %name,
+                    "duplicate routing prefix; the deterministic owner will be used"
+                );
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(
+                entity = %name,
+                error = %error,
+                "{}",
+                crate::i18n::t("routing-prefix-invalid")
+            );
+        }
+    }
+}
+
 pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>) {
     let LoadEntitiesArgs {
         root_cid,
@@ -727,16 +762,7 @@ pub async fn load_entities(args: LoadEntitiesArgs<'_>) -> (usize, Option<String>
             continue;
         };
 
-        if let Ok(Some(prefix)) = crate::entity::routing_prefix_for(&kind_node, &node) {
-            if let Some(existing) = routing_prefixes.insert(prefix.clone(), name.clone()) {
-                tracing::warn!(
-                    prefix = %prefix,
-                    first = %existing,
-                    second = %name,
-                    "duplicate routing prefix; the deterministic owner will be used"
-                );
-            }
-        }
+        log_routing_prefix(&mut routing_prefixes, &name, &kind_node, &node);
 
         let load = LoadEntityArgs {
             name: &name,

@@ -145,6 +145,7 @@ wrong-crud-protocol = falschs CRUD-Protokoll: %type%
 entity-name-invalid = Entity-Name muss druckbars UTF-8 si
 reserved-entity-name = Entity-Name '%name%' isch reserviert
 genesis-kind-owner-only = Nur e Runtime-Eigentümer darf e Entity vom Typ genesis erstelle
+routing-prefix-invalid = Ungültigs Routing-Präfix; bruuche e nid-leere Text ohni '#', '/' oder Leerzeichen
 ipv6-enabled = IPv6 aktiviert — bindet sowohl IPv4 als au IPv6
 ipv6-disabled = IPv6 deaktiviert — bindet nur IPv4 (Neustart erforderlich zum Reaktiviere)
 ipv6-enable-restart-required = Gspeichert. Neustart erforderlich, damit d'Änderig wirksam wird.

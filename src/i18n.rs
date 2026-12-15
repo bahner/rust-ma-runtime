@@ -202,6 +202,7 @@ const MESSAGE_IDS: &[&str] = &[
     "reserved-entity-name",
     "root-cid-persist-failed",
     "root-list-entities",
+    "routing-prefix-invalid",
     "runtime-claim-persisted",
     "runtime-claimed",
     "runtime-root-publish-failed",

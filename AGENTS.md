@@ -489,8 +489,10 @@ attributes:
 
 The effective value is the entity's own `routing` attribute when present, else
 the kind's. A non-empty prefix is validated to contain no `#`, `/` or
-whitespace. The prefix is not a separate kind: it is a runtime routing
-instruction.
+whitespace; invalid routing attributes are rejected on kind/entity CRUD upsert
+and kind overlays before any reload. Duplicate prefixes are logged at startup
+and resolve deterministically by entity name. The prefix is not a separate
+kind: it is a runtime routing instruction.
 
 Dispatch order for a fragment is:
 
@@ -509,7 +511,9 @@ A host may send as a member by setting the optional `sender` field on
 fragment, e.g. `gold-123`. The runtime accepts it only when the fragment is the
 plugin's own fragment or resolves to the plugin's routing prefix; otherwise the
 envelope is dropped. The runtime signs/attributes the message as
-`did:ma:<runtime>#gold-123`.
+`did:ma:<runtime>#gold-123`. Scheduled dispatch resolves a routed target to
+its host while keeping `msg.to` intact; replies to `#scheduler` are
+acknowledgements, not registrations.
 
 ### `#scheduler` — native schedule actor
 

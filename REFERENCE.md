@@ -402,6 +402,45 @@ KindNode        { protocol, cid?, type, behaviour?, host_functions, attributes, 
 EntityNode      { kind, behaviour: {"/":CID}?, acl, state: {"/":CID}?, parent?, label?, attributes, init? }
 ```
 
+### Routed virtual members (`routing` attribute)
+
+A kind or entity may declare an optional routing prefix in its attributes:
+
+```yaml
+attributes:
+  routing: gold-
+```
+
+The entity's own `routing` attribute overrides the kind's. The prefix must be a
+non-empty string containing no `#`, `/` or whitespace; invalid routing
+attributes are rejected on kind/entity CRUD upsert and kind overlays, and
+invalid entity routes are logged at startup. Duplicate prefixes are also
+logged at startup; resolution breaks ties deterministically by entity name.
+
+Dispatch for a fragment resolves in this order:
+
+- exact `entities[fragment]`;
+- longest matching `routing` prefix (ties broken by entity name);
+- otherwise unknown entity.
+
+An entity with a routing prefix is a **host** for virtual members. Messages to
+`did:ma:<runtime>#<prefix><id>` are delivered to the host with `msg.to` intact;
+the host's `on_message` branches on that target. Members have no `EntityNode`,
+worker thread or mailbox — they are records in the host's own state, and the
+host's state persistence and ACL apply to them.
+
+A host may send or reply as a member by setting the optional `sender` field on
+`SendEnvelope` (`ma_send`) or `ReplyRequest` (`ma_reply`) to the bare member
+fragment, for example `gold-123`. The runtime accepts it only when the fragment
+is the plugin's own fragment or resolves to the plugin's routing prefix;
+otherwise the envelope is dropped. The message is signed and attributed as
+`did:ma:<runtime>#gold-123`. Because signing uses the host entity, a routed
+virtual member cannot claim its own COSE issuer: the host's `#sign` key signs.
+
+Scheduled dispatch resolves a routed target to the owning host while keeping
+the target fragment in `msg.to`. Correlated replies to `#scheduler` are treated
+as acknowledgements and logged on error, never as schedule registrations.
+
 ### Management CRUD — path protocol
 
 Send a CBOR `application/vnd.ma.crud.request` message to the **bare** runtime

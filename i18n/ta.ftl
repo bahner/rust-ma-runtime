@@ -60,6 +60,7 @@ wrong-crud-protocol = தவறான CRUD நெறிமுறை: %type%
 entity-name-invalid = entity பெயர் அச்சிடக்கூடிய UTF-8 ஆக இருக்க வேண்டும்
 reserved-entity-name = entity பெயர் '%name%' ஒதுக்கப்பட்டுள்ளது
 genesis-kind-owner-only = runtime உரிமையாளர் மட்டுமே genesis வகை entity-ஐ உருவாக்க முடியும்
+routing-prefix-invalid = வழித்தட முன்னொட்டு செல்லாது; '#', '/' அல்லது இடைவெளி இல்லாத காலியாக இல்லாத சரத்தைப் பயன்படுத்தவும்
 
 # IPv6 config
 ipv6-enabled = IPv6 இயக்கப்பட்டது — IPv4 மற்றும் IPv6 இரண்டையும் பிணைக்கிறது
