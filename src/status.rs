@@ -160,7 +160,7 @@ async fn handle_index(State(state): State<StatusState>) -> impl IntoResponse {
     let html = format!(
         r#"<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>間 Runtime</title>
+<head><meta charset="utf-8"><title>Runtime status</title>
 <style>body{{font-family:monospace;max-width:700px;margin:2em auto;background:#111;color:#eee}}
 h1{{color:#7cf}}table{{border-collapse:collapse;width:100%}}
 td,th{{padding:6px 12px;border:1px solid #333;text-align:left}}
