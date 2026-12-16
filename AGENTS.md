@@ -377,6 +377,7 @@ The JSON object contains:
 ```json
 {
   "did": "did:ma:<ipns>",
+  "config_path": "/home/user/.config/ma/ma.yaml",
   "endpoint_id": "<iroh-id>",
   "uptime_secs": 42,
   "ipfs_publisher": true,

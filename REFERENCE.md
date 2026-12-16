@@ -819,6 +819,7 @@ status_cors_allowed_origins:
 {
   "did": "did:ma:<ipns>",
   "ipns": "/ipns/<ipns>",
+  "config_path": "/home/user/.config/ma/ma.yaml",
   "endpoint_id": "<iroh-id>",
   "uptime_secs": 42,
   "ipfs_publisher": true,

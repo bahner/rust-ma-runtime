@@ -40,7 +40,7 @@ pub struct Stats {
     pub kubo_rpc_url: String,
     /// DIDs that own this runtime; set via --owner / config or POST /claim.
     pub owners: Vec<String>,
-    /// Path to config.yaml; used by /claim to persist owners.
+    /// Path to config.yaml; used by /claim and shown on the status page.
     pub config_path: Option<PathBuf>,
 }
 
@@ -102,63 +102,59 @@ pub fn now_unix_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-async fn handle_index(State(state): State<StatusState>) -> impl IntoResponse {
-    let shared_stats = &state.stats;
-    let (
-        our_did,
-        endpoint_id,
-        ipfs_requests,
-        uptime,
-        ipfs_enabled,
-        entity_names,
-        root_cid,
-        owners,
-        kubo_rpc_url,
-    ) = {
-        let s = shared_stats.read().await;
-        (
-            s.our_did.clone(),
-            s.endpoint_id.clone(),
-            s.ipfs_requests,
-            now_unix_secs().saturating_sub(s.started_at),
-            s.ipfs_publisher_enabled,
-            s.entity_names.clone(),
-            s.root_cid.clone(),
-            s.owners.clone(),
-            s.kubo_rpc_url.clone(),
-        )
-    };
-    let operator_path =
-        manifest_config_string(&kubo_rpc_url, root_cid.as_deref(), OPERATOR_CONFIG_KEY).await;
-    let operator_trust_html = operator_source_trust_notice(operator_path.as_deref());
-    let ipfs_status = if ipfs_enabled { "enabled" } else { "disabled" };
-    let entities_html = if entity_names.is_empty() {
-        "<em>none</em>".to_string()
-    } else {
-        entity_names
-            .iter()
-            .map(|n| format!("<code>#{n}</code>"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let ipns_html = did_to_ipns_path(&our_did).unwrap_or_else(|| "-".to_string());
-    let root_cid_html = root_cid.as_deref().unwrap_or("-").to_string();
-    let owner_html = if owners.is_empty() {
-        "<em>unclaimed</em>".to_string()
-    } else {
-        owners.join("<br>")
-    };
-    let operator_html = operator_path.map_or_else(
-        || "<em>not configured</em>".to_string(),
-        |path| format!(r#"<a href="/operator/">/operator/</a> <code>{path}</code>"#),
-    );
-    let source_html = source_url().map_or_else(
-        || "<em>not configured</em>".to_string(),
-        |url| format!(r#"<a href="{url}">{url}</a>"#),
-    );
-    let process = process_metrics();
-    let html = format!(
-        r#"<!DOCTYPE html>
+struct IndexView {
+    our_did: String,
+    endpoint_id: String,
+    ipfs_requests: u64,
+    uptime: u64,
+    ipfs_enabled: bool,
+    entity_names: Vec<String>,
+    root_cid: Option<String>,
+    owners: Vec<String>,
+    operator_path: Option<String>,
+    config_path: Option<PathBuf>,
+    process: ProcessMetrics,
+}
+
+impl IndexView {
+    fn render(&self) -> String {
+        let operator_trust_html = operator_source_trust_notice(self.operator_path.as_deref());
+        let ipfs_status = if self.ipfs_enabled {
+            "enabled"
+        } else {
+            "disabled"
+        };
+        let entities_html = if self.entity_names.is_empty() {
+            "<em>none</em>".to_string()
+        } else {
+            self.entity_names
+                .iter()
+                .map(|n| format!("<code>#{n}</code>"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let ipns_html = did_to_ipns_path(&self.our_did).unwrap_or_else(|| "-".to_string());
+        let config_path_html = self.config_path.as_ref().map_or_else(
+            || "<em>unknown</em>".to_string(),
+            |path| format!("<code>{}</code>", path.display()),
+        );
+        let root_cid_html = self.root_cid.as_deref().unwrap_or("-").to_string();
+        let owner_html = if self.owners.is_empty() {
+            "<em>unclaimed</em>".to_string()
+        } else {
+            self.owners.join("<br>")
+        };
+        let operator_html = self.operator_path.as_ref().map_or_else(
+            || "<em>not configured</em>".to_string(),
+            |path| format!(r#"<a href="/operator/">/operator/</a> <code>{path}</code>"#),
+        );
+        let source_html = source_url().map_or_else(
+            || "<em>not configured</em>".to_string(),
+            |url| format!(r#"<a href="{url}">{url}</a>"#),
+        );
+        let process = &self.process;
+        format!(
+            r#"<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Runtime status</title>
 <style>body{{font-family:monospace;max-width:700px;margin:2em auto;background:#111;color:#eee}}
@@ -171,6 +167,7 @@ th{{background:#222}}a{{color:#7cf}}.trust-warning{{border:1px solid #d99b32;pad
 <tr><th>Field</th><th>Value</th></tr>
 <tr><td>DID</td><td>{our_did}</td></tr>
 <tr><td>IPNS</td><td>{ipns_html}</td></tr>
+<tr><td>Config file</td><td>{config_path_html}</td></tr>
 <tr><td>Endpoint ID (iroh)</td><td>{endpoint_id}</td></tr>
 <tr><td>Uptime (seconds)</td><td>{uptime}</td></tr>
 <tr><td>IPFS publisher</td><td>{ipfs_status}</td></tr>
@@ -192,15 +189,64 @@ th{{background:#222}}a{{color:#7cf}}.trust-warning{{border:1px solid #d99b32;pad
 {operator_trust_html}
 <p><a href="/status.json">status.json</a> &bull; <a href="/bootstrap.yaml">bootstrap.yaml</a></p>
 </body></html>"#,
-        pid = process.pid,
-        threads = format_opt_count(process.threads),
-        open_fds = format_opt_count(process.open_fds),
-        vm_rss = format_opt_kib(process.vm_rss_kib),
-        vm_size = format_opt_kib(process.vm_size_kib),
-        vm_data = format_opt_kib(process.vm_data_kib),
-        vm_peak = format_opt_kib(process.vm_peak_kib),
-    );
-    Html(html)
+            our_did = self.our_did,
+            endpoint_id = self.endpoint_id,
+            ipfs_requests = self.ipfs_requests,
+            uptime = self.uptime,
+            pid = process.pid,
+            threads = format_opt_count(process.threads),
+            open_fds = format_opt_count(process.open_fds),
+            vm_rss = format_opt_kib(process.vm_rss_kib),
+            vm_size = format_opt_kib(process.vm_size_kib),
+            vm_data = format_opt_kib(process.vm_data_kib),
+            vm_peak = format_opt_kib(process.vm_peak_kib),
+        )
+    }
+}
+
+async fn handle_index(State(state): State<StatusState>) -> impl IntoResponse {
+    let (
+        our_did,
+        endpoint_id,
+        ipfs_requests,
+        uptime,
+        ipfs_enabled,
+        entity_names,
+        root_cid,
+        owners,
+        kubo_rpc_url,
+        config_path,
+    ) = {
+        let s = state.stats.read().await;
+        (
+            s.our_did.clone(),
+            s.endpoint_id.clone(),
+            s.ipfs_requests,
+            now_unix_secs().saturating_sub(s.started_at),
+            s.ipfs_publisher_enabled,
+            s.entity_names.clone(),
+            s.root_cid.clone(),
+            s.owners.clone(),
+            s.kubo_rpc_url.clone(),
+            s.config_path.clone(),
+        )
+    };
+    let operator_path =
+        manifest_config_string(&kubo_rpc_url, root_cid.as_deref(), OPERATOR_CONFIG_KEY).await;
+    let view = IndexView {
+        our_did,
+        endpoint_id,
+        ipfs_requests,
+        uptime,
+        ipfs_enabled,
+        entity_names,
+        root_cid,
+        owners,
+        operator_path,
+        config_path,
+        process: process_metrics(),
+    };
+    Html(view.render())
 }
 
 async fn handle_status_json(State(state): State<StatusState>) -> impl IntoResponse {
@@ -215,6 +261,7 @@ async fn handle_status_json(State(state): State<StatusState>) -> impl IntoRespon
         entity_names,
         root_cid,
         kubo_rpc_url,
+        config_path,
     ) = {
         let s = shared_stats.read().await;
         (
@@ -227,6 +274,7 @@ async fn handle_status_json(State(state): State<StatusState>) -> impl IntoRespon
             s.entity_names.clone(),
             s.root_cid.clone(),
             s.kubo_rpc_url.clone(),
+            s.config_path.clone(),
         )
     };
     let operator_source =
@@ -243,6 +291,7 @@ async fn handle_status_json(State(state): State<StatusState>) -> impl IntoRespon
         "ipfs_requests": ipfs_requests,
         "started_at": started_at,
         "entity_names": entity_names,
+        "config_path": config_path.map(|path| path.display().to_string()),
         "runtime": runtime,
         "source": source_url(),
         "operator": {
