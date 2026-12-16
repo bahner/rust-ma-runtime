@@ -1,0 +1,6 @@
+* numbers in take, put and give
+* automatic claim of 5003
+* root cid entry on webpage
+* kinds cid set on webpage
+* overlay kinds cid, shouldn't overwrite local
+
