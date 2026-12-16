@@ -176,16 +176,9 @@ root. Do not rely on the maintainer's key as your permanent software source.
    your `did:ma:…` key pair, which is cryptographically generated and
    contains no personal information.  You start out fully pseudonymous.
 
-2. Claim ownership of your local runtime — this discovers it, connects,
-   registers your operator identity as the owner, and persists the claim to
-   `ma.yaml` in one step:
-
-```
-.my.ma:claim
-```
-
-That's it.  Your DID document is published to IPFS automatically as part
-of the process — no separate publish step is needed.
+2. Log in. Because Operator is served from `http://localhost:5003`, login
+   automatically claims the local runtime for your operator identity and
+   prints `Claimed local runtime on port 5003` when the claim succeeds.
 
 Until claimed, `ma` does not grant any owner access over CRUD. The local
 `/claim` endpoint exists specifically to solve first setup without opening the
@@ -274,7 +267,7 @@ is no server-side recovery.
 **Export your bundle immediately after claiming:**
 
 ```
-.my.identity:export
+.my.identity!export
 ```
 
 This downloads an encrypted JSON file named `<username>.operator.json`.  The
@@ -324,9 +317,10 @@ Aliases are stored in your local `OperatorConfig` (IndexedDB in your browser)
 and are personal — they do not propagate to others.  Think of them as your
 own contact list.
 
-The `@ma` alias is created automatically by `.my.ma:claim`.  Add aliases
-for everyone you interact with regularly.  Without aliases, long strings of
-`did:ma:…` will fill your terminal and you will lose track of who is who.
+The `@ma` alias is created automatically when Operator selects your trusted
+runtime.  Add aliases for everyone you interact with regularly.  Without
+aliases, long strings of `did:ma:…` will fill your terminal and you will lose
+track of who is who.
 
 ---
 
@@ -618,12 +612,13 @@ archive it.  `:emote` sends a third-person action in the style of IRC
 ```
 # Identity
 .my.identity                    print your full DID
-.my.identity:publish @ma        publish DID document to IPFS via your runtime
+.my.identity!publish @ma        publish DID document to IPFS via your runtime
 
 # Runtime
-.my.ma:discover                 find local runtime at http://127.0.0.1:5003
-.my.ma:connect                  connect iroh QUIC transport
-.my.ma:claim                    register yourself as owner
+.ma: did:ma:…                   select your trusted runtime
+.ma                             publish profile and DID document via it
+# Claiming the local runtime is automatic when Operator is served from
+# http://localhost or http://127.0.0.1.
 
 # Aliases
 .my.aliases                     list all aliases
@@ -633,7 +628,7 @@ archive it.  `:emote` sends a third-person action in the style of IRC
 # Inbox
 .my.inbox                       list received messages
 .my.inbox.0                     read message 0
-.my.inbox.0:reply hello         reply inline
+.my.inbox.0!reply hello         reply inline
 .my.inbox.0:                    delete message 0
 
 # Sending
@@ -660,9 +655,9 @@ http://localhost:5003/operator      local Operator app served by ma
   Peers" should be > 0).  IPNS propagation can take a few minutes on a
   fresh node.
 
-**operator shows `claim-conflict`**
-: The runtime is already claimed (owners list is non-empty).  Check
-  `~/.config/ma/ma.yaml` for the `owners:` key.
+**Operator's automatic local claim does not succeed**
+: A runtime accepts a claim only when it has no owners or your DID is already
+  listed. Check `~/.config/ma/ma.yaml` for the `owners:` key.
 
 **Entities not loading after bootstrap**
 : Make sure `root_cid` in `ma.yaml` matches the CID printed by

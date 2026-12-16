@@ -319,15 +319,15 @@ the file, remove the `secret_bundle_passphrase:` line and export
 ### Claim ownership
 
 On first start with no prior manifest, `ma` publishes an empty
-`RuntimeManifest` and waits. To grant yourself access:
+`RuntimeManifest` and waits. Open Operator from
+`http://localhost:5003/operator` and log in: Operator claims the local runtime
+automatically and prints `Claimed local runtime on port 5003`. You can also
+claim explicitly with your DID:
 
 ```sh
-# from the operator terminal:
-.ma!claim
-# or from anywhere with your DID:
 curl -X POST http://127.0.0.1:5003/claim \
   -H 'Content-Type: application/json' \
-  -d '{"did":"did:ma:<your-ipns>"}'
+  -d '{"owner":"did:ma:<your-ipns>"}'
 ```
 
 Or pre-seed ownership in `ma.yaml` before starting:

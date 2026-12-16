@@ -220,8 +220,10 @@ to Kubo and uses it as the runtime head. This manifest contains:
 - `entities`, `kinds`, `i18n` — all empty
 
 The daemon is immediately functional for CRUD operations. To establish
-ownership, run `.my.ma:claim` from operator (or `POST /claim` with your DID).
-This updates the live transport ACL so you can issue CRUD requests.
+ownership, open Operator from `http://localhost:5003/operator` and log in: it
+automatically claims the local runtime. You can also `POST /claim` directly
+with `{"owner":"did:ma:…"}`. This updates the live transport ACL so you can
+issue CRUD requests.
 
 If claiming remotely is not practical, set owners directly in `config.yaml`
 or via `--owner` (repeatable) before starting the daemon:
@@ -783,7 +785,7 @@ never be removed via CRUD), never resolved specially.
 | `GET /operator` | `text/html` | Redirects to `/operator/` |
 | `GET /operator/` | `text/html` | Local Operator app served from the configured `/config/operator` IPFS/IPNS source |
 | `GET /operator/*path` | varies | Local Operator assets proxied from IPFS |
-| `POST /claim` | — | Claim ownership: body `{"did":"did:ma:…"}` |
+| `POST /claim` | — | Claim ownership: body `{"owner":"did:ma:…"}` |
 
 For a first local setup, start IPFS Desktop, start `ma`, then visit
 `http://localhost:5003/operator`. This is the recommended path because the browser
