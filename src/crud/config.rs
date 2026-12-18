@@ -34,7 +34,6 @@ const DAEMON_CONFIG_KEYS: &[&str] = DAEMON_CONFIG_KEYS_PUB;
 /// Manifest config keys that may be written via CRUD (stored in IPFS DAG).
 const MANIFEST_CONFIG_KEYS: &[&str] = &[
     "root",
-    "start",
     "operator",
     "name",
     "description",
@@ -792,10 +791,6 @@ mod tests {
             "root".to_string(),
             serde_yaml::Value::String("did:ma:test#root".to_string()),
         );
-        manifest.config.insert(
-            "start".to_string(),
-            serde_yaml::Value::String("did:ma:test#concourse".to_string()),
-        );
         manifest
             .config
             .insert("enabled".to_string(), serde_yaml::Value::Bool(true));
@@ -808,10 +803,6 @@ mod tests {
         assert_eq!(
             view.get("root").map(String::as_str),
             Some("did:ma:test#root")
-        );
-        assert_eq!(
-            view.get("start").map(String::as_str),
-            Some("did:ma:test#concourse")
         );
         assert_eq!(view.get("enabled").map(String::as_str), Some("true"));
         assert_eq!(

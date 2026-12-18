@@ -51,12 +51,15 @@ A minimal status HTTP server runs on `127.0.0.1:5003` (configurable).
   the runtime-local `src/kubo.rs` is thin glue over Kubo RPC for the raw DAG
   block operations (`dag_put`, `dag_get`, pin management) that ma-core does not
   re-export.
-- **Entry/start room naming.** The conventional entry/`start` room fragment is
-  `#concourse` — `src/boot.rs` writes it as the default `start` config value
-  (`{our_did}#concourse`). This is distinct from `Construct` (capital C), the
+- **Entry/start room naming is world-profile owned.** The runtime does not
+  write or interpret a manifest `start` key; `root` remains its default root
+  config key (`{our_did}#root`). Lambda-ma's `#root` actor derives its
+  `entrance` from its own `start` entity prop, and the lambda-ma bootstrap
+  template seeds that prop with `#concourse`. `#concourse` is the conventional
+  entry/`start` room fragment, distinct from `Construct` (capital C), the
   empty-room display name owned by the lambda-ma world profile
-  (`lambda-ma/actors/room.ma`); this runtime only names the fragment. Do not
-  conflate the two, and do not revert `#concourse` to `#construct`.
+  (`lambda-ma/actors/room.ma`); do not conflate the two, and do not revert
+  `#concourse` to `#construct`.
 - **Entity lifecycle.** Every entity tracks a `Lifecycle` state (`new` →
   `running` | `error`; `stopped` on shutdown). `Lifecycle::New` is set on
   creation. After `init()` returns `:ok` the state becomes `Running`; a CBOR
@@ -255,6 +258,7 @@ boundary: any installed kind can read its own config map.
 
 | Key | Type | Description |
 |-----|------|-------------|
+| `root` | string | Default root entity DID-URL (`did:ma:<runtime>#root`), materialised at startup. |
 | `i18n` | string | Active language BCP-47 tag (e.g. `nb`, `zh-Hans`) |
 | other | any | Free-form runtime metadata |
 

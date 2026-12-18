@@ -466,8 +466,8 @@ Paths begin with `/`. The first segment selects the namespace:
 | `/acls` | Named ACL library by CID |
 | `/grp` | Named group registry by CID |
 
-An unknown first segment is treated as a config key path, so `/start` behaves
-like `/config/start`.
+An unknown first segment is treated as a config key path, so `/name` behaves
+like `/config/name`.
 
 #### Entities
 
@@ -971,7 +971,6 @@ persist across restarts because they live in IPFS.
 | Key | Type | Description |
 |-----|------|-------------|
 | `root` | string | Default root entity DID-URL, e.g. `did:ma:<runtime>#root`. |
-| `start` | string | Default start room DID-URL, e.g. `did:ma:<runtime>#concourse`. |
 | `operator` | string | Operator source path, e.g. `/ipns/<key-id>`. |
 | `name` | string | Runtime display name (default `間trix`). |
 | `description` | string | Runtime description text (default `A 間 runtime with a lazy owner.`). |
@@ -979,6 +978,10 @@ persist across restarts because they live in IPFS.
 | `i18n_cid` | string | IPFS CID of the compiled locale DAG-CBOR node (set by `make src/i18n.yaml`) |
 | `plugin_envelope_queue_capacity` | positive integer | Capacity of the global in-memory plugin envelope queue (default `1024`). Missing values are materialised in the manifest at startup. Changes take effect after restarting the runtime. |
 | other | any | Free-form runtime metadata |
+
+The runtime does not own a `start` config key or an `entrance` value; lambda-ma's
+`#root` derives its entrance from its own `start` entity prop, seeded by the
+lambda-ma bootstrap template.
 
 Runtime-owned IPNS keys use deterministic Kubo aliases with the local runtime
 slug so multiple local runtimes can share one Kubo daemon. The runtime DID
