@@ -1,6 +1,7 @@
-ma-runtime (0.7.16) UNRELEASED; urgency=medium
+ma-runtime (0.7.16) unstable; urgency=medium
 
   * Stop owning the lambda-ma start config key
+  * Fix wasmtide vulns
 
  -- Lars Bahner <bahner@debian.org>  Fri, 18 Dec 2026 23:38:18 +0100
 
