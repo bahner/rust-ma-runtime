@@ -625,6 +625,7 @@ impl EventLoopState {
                         did_resolve: self.did_resolve,
                         resolver: Arc::clone(&self.shared_resolver),
                         outbox_state: Arc::clone(&ipfs.outbox_state),
+                        published_did_cids: Arc::clone(&ipfs.published_did_cids),
                         group_cache: self.group_cache.clone(),
                     },
                     &mut ipfs.replay_guard,

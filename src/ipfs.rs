@@ -112,12 +112,17 @@ pub async fn record_inbound_contact(outbox_state: &OutboxState, from: &str) {
     }
 }
 
+/// Last locally published DID-document CID per base DID.
+pub type PublishedDidCids = Arc<Mutex<HashMap<String, String>>>;
+
 /// All state owned by the optional IPFS publisher service.
 pub struct IpfsServiceState {
     pub messages: Inbox<ma_core::Message>,
     pub replay_guard: ReplayGuard,
     /// Backoff state for temporarily unreachable peer outboxes.
     pub outbox_state: OutboxState,
+    /// Last DID-document CID this runtime published per bare DID.
+    pub published_did_cids: PublishedDidCids,
 }
 
 impl IpfsServiceState {
@@ -126,6 +131,7 @@ impl IpfsServiceState {
             messages,
             replay_guard: ReplayGuard::default(),
             outbox_state: Arc::new(OutboxCache::new(backoff_attempts)),
+            published_did_cids: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -142,6 +148,8 @@ pub struct IpfsHandlerCtx<'a> {
     pub resolver: Arc<crate::doccache::RuntimeDidResolver>,
     /// Shared backoff state for peer outbox connections.
     pub outbox_state: OutboxState,
+    /// Last DID-document CID this runtime published per bare DID.
+    pub published_did_cids: PublishedDidCids,
     /// Named group cache — backs the `+<name>` principal syntax in the root ACL.
     pub group_cache: GroupCache,
 }
@@ -901,17 +909,19 @@ async fn handle_did_document_publish(
 
     let key = Zeroizing::new(ipns_secret_key);
     let key_name = ma_core::ipfs::ipns_key_name_for_document(&document);
+    let did_key = document_did.id().clone();
     ensure_kubo_ipns_key(ctx.kubo_rpc_url, &key_name, &document_did.ipns, &key).await?;
-    let old_cid = resolve_ipns_path(ctx.kubo_rpc_url, &document_did.ipns)
-        .await
-        .ok()
-        .flatten();
+    let old_cid = ctx.published_did_cids.lock().await.get(&did_key).cloned();
     let cid = dag_put_cbor(ctx.kubo_rpc_url, &document_bytes, false)
         .await
         .context("kubo DID document store failed")?;
     name_publish(ctx.kubo_rpc_url, &key_name, &cid, ctx.ipns_publish)
         .await
         .context("kubo DID name publish failed")?;
+    ctx.published_did_cids
+        .lock()
+        .await
+        .insert(did_key, cid.clone());
     let pin_result = match old_cid.as_deref() {
         Some(old) if old != cid => crate::kubo::pin_update(ctx.kubo_rpc_url, old, &cid).await,
         Some(_) | None => crate::kubo::pin_add(ctx.kubo_rpc_url, &cid).await,
