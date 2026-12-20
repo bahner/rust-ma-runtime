@@ -1,3 +1,9 @@
+ma-runtime (0.7.17) unstable; urgency=medium
+
+  * Track published DID document CIDs locally
+
+ -- Lars Bahner <bahner@debian.org>  Sun, 20 Dec 2026 01:17:06 +0100
+
 ma-runtime (0.7.16) unstable; urgency=medium
 
   * Stop owning the lambda-ma start config key
