@@ -81,7 +81,7 @@ jobs:
         if: matrix.test_args != '--no-run'
         uses: actions/checkout@v7
         with:
-          repository: bahner/lambda-ma
+          repository: ma-dojo/lambda-ma
           path: lambda-ma
 
       - name: Install Linux target dependencies

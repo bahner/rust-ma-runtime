@@ -5,7 +5,7 @@ Maintainer: Lars Bahner <bahner@debian.org>
 Build-Depends: debhelper-compat (= 13), cargo, rustc, pkg-config
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
-Homepage: https://github.com/bahner/ma-runtime
+Homepage: https://github.com/ma-dojo/rust-ma-runtime
 
 Package: ma
 Architecture: any

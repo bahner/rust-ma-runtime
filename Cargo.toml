@@ -4,7 +4,7 @@ version = "0.7.17"
 edition = "2021"
 rust-version = "1.99"
 license = "AGPL-3.0-only"
-repository = "https://github.com/bahner/rust-ma-runtime"
+repository = "https://github.com/ma-dojo/rust-ma-runtime"
 
 [[bin]]
 name = "ma"

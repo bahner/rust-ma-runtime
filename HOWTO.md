@@ -49,7 +49,7 @@ desktop carries no meaningful risk.
 
 Download the latest release binary for your platform from:
 
-**<https://github.com/bahner/ma-runtime/releases>**
+**<https://github.com/ma-dojo/rust-ma-runtime/releases>**
 
 **Windows:** download `ma.exe`, place it anywhere (e.g. your Desktop or
 `C:\Users\<you>\bin\`), and double-click it.  A terminal window opens and
@@ -95,7 +95,7 @@ to bypass the Gatekeeper quarantine warning.
 Or build from source (requires Rust stable):
 
 ```sh
-cargo install --git https://github.com/bahner/ma-runtime ma
+cargo install --git https://github.com/ma-dojo/rust-ma-runtime ma
 ```
 
 ---
@@ -198,7 +198,7 @@ After the initial setup, build Operator from source and publish it with an IPNS 
 you control:
 
 ```sh
-git clone https://github.com/bahner/ma-operator.git
+git clone https://github.com/ma-dojo/ma-operator.git
 cd ma-operator
 trunk build --release
 cid=$(ipfs add -Qr dist)

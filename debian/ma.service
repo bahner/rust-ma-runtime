@@ -1,6 +1,6 @@
 [Unit]
 Description=ma runtime daemon
-Documentation=https://github.com/bahner/ma-runtime
+Documentation=https://github.com/ma-dojo/rust-ma-runtime
 Wants=network-online.target
 After=network-online.target
 
