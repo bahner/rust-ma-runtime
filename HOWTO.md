@@ -556,8 +556,8 @@ Hosts can send or reply as a member by setting the optional `sender` field to
 the bare member fragment (`gold-123`) in `ma_send` or `ma_reply`. The prefix
 must be non-empty and must not contain `#`, `/` or whitespace.
 
-The [ma-python](https://github.com/bahner/ma-python) repository has working
-examples for counter, fortune, register, and set — all production
+The [python-ma-actors](https://github.com/ma-dojo/python-ma-actors) repository
+has working examples for counter, fortune, register, and set — all production
 plugins used in the standard bootstrap.
 
 If you want to understand the message types being exchanged under the hood
