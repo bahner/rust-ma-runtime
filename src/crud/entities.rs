@@ -267,6 +267,15 @@ async fn handle_entity_upsert(
         );
         return send_crud_i18n_error(message, reply_type, ctx, "routing-prefix-invalid").await;
     }
+    if let Err(error) = crate::entity::allowed_hosts_from_attributes(&entity_node.attributes) {
+        return send_crud_error(
+            message,
+            reply_type,
+            ctx,
+            &format!("allowed-hosts-invalid: {error}"),
+        )
+        .await;
+    }
 
     // Genesis rule (hardcoded, cross-cutting — see
     // `entity::is_genesis_entity`'s doc comment): entity-level

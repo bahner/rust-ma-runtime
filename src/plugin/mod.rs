@@ -505,6 +505,8 @@ impl EntityPlugin {
             ));
         }
 
+        let allowed_hosts = crate::entity::allowed_hosts_from_attributes(&node.attributes)?;
+
         let (wasm_cid, wasm_bytes, entity_behaviour_cid, behaviour_text) =
             resolve_wasm_and_behaviour(&fragment, node, kind_node, kubo_url).await?;
 
@@ -530,6 +532,7 @@ impl EntityPlugin {
             wasm_bytes,
             init_state,
             wasi,
+            allowed_hosts,
             host_functions: kind_node.host_functions.clone(),
             is_genesis,
             init_payload,

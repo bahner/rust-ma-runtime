@@ -1,3 +1,9 @@
+ma-runtime (0.7.18) unstable; urgency=medium
+
+  * Allow Extism HTTP per entity via attributes.allowed_hosts
+
+ -- Lars Bahner <bahner@debian.org>  Mon, 21 Dec 2026 10:48:48 +0100
+
 ma-runtime (0.7.17) unstable; urgency=medium
 
   * Track published DID document CIDs locally

@@ -1,6 +1,6 @@
 [package]
 name = "ma-runtime"
-version = "0.7.17"
+version = "0.7.18"
 edition = "2021"
 rust-version = "1.99"
 license = "AGPL-3.0-only"
@@ -20,12 +20,14 @@ clap = { version = "4", features = ["derive"] }
 # Extism is kept deliberately for its guest ABI and PDK ecosystem: it is what
 # lets users write their own kinds in Rust, Python, Go, JavaScript, and other
 # languages instead of targeting a bespoke Ma ABI that this project would have
-# to invent, document, and maintain. Its default features enable an HTTP client
-# and a manifest URL/filesystem registry, neither of which this runtime uses:
-# Wasm bytes are loaded directly via `Wasm::data`, and every host function is
-# provided here. Keep only the wasmtime default feature set so the engine
-# behaves as before.
-extism = { version="^1", default-features = false, features = ["wasmtime-default-features"] }
+# to invent, document, and maintain. Its manifest URL/filesystem registry and
+# variable store are unused: Wasm bytes are loaded directly via `Wasm::data`,
+# and every host function is provided here. The `http` feature is enabled only
+# so per-entity `Manifest.allowed_hosts` can permit Extism's built-in HTTP
+# client; there is no custom `ma_http` host function. Keep `register-http` and
+# `register-filesystem` off, and keep only the wasmtime default feature set so
+# the engine behaves as before.
+extism = { version="^1", default-features = false, features = ["wasmtime-default-features", "http"] }
 fluent = "0.17"
 blake3 = "1"
 libp2p-identity = "0.3"

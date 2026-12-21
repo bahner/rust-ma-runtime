@@ -721,6 +721,8 @@ pub(super) struct WasmThreadCfg {
     pub(super) wasm_bytes: Vec<u8>,
     pub(super) init_state: Vec<u8>,
     pub(super) wasi: bool,
+    /// Per-entity Extism HTTP allowlist; empty denies all (`Manifest.allowed_hosts` stays `None`).
+    pub(super) allowed_hosts: Vec<String>,
     pub(super) host_functions: Vec<String>,
     /// `true` only on this entity's very first ever load — gates whether
     /// the `:init` signal fires at all.
@@ -803,6 +805,13 @@ fn build_plugin_config(cfg: &WasmThreadCfg) -> std::collections::BTreeMap<String
     config
 }
 
+fn apply_allowed_hosts(mut manifest: Manifest, hosts: &[String]) -> Manifest {
+    if !hosts.is_empty() {
+        manifest.allowed_hosts = Some(hosts.to_vec());
+    }
+    manifest
+}
+
 /// Build the Wasm plugin and its filtered host-function set on the worker thread.
 fn build_wasm_plugin(cfg: &WasmThreadCfg) -> Result<WasmThreadState> {
     let outbox_ctx_send = UserData::new(OutboxCtx {
@@ -859,10 +868,13 @@ fn build_wasm_plugin(cfg: &WasmThreadCfg) -> Result<WasmThreadState> {
         },
     );
 
-    let manifest = Manifest::new([Wasm::data(cfg.wasm_bytes.clone())])
-        .with_memory_max(wasm_max_pages())
-        .with_timeout(wasm_call_timeout())
-        .with_config(build_plugin_config(cfg).into_iter());
+    let manifest = apply_allowed_hosts(
+        Manifest::new([Wasm::data(cfg.wasm_bytes.clone())])
+            .with_memory_max(wasm_max_pages())
+            .with_timeout(wasm_call_timeout())
+            .with_config(build_plugin_config(cfg).into_iter()),
+        &cfg.allowed_hosts,
+    );
     let plugin = PluginBuilder::new(manifest)
         .with_functions(host_fns)
         .with_wasi(cfg.wasi)
@@ -1342,7 +1354,8 @@ fn from_cbor_bytes<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_fragment, validate_entity_fragment, StateCtx};
+    use super::{apply_allowed_hosts, generate_fragment, validate_entity_fragment, StateCtx};
+    use extism::{Manifest, Wasm};
 
     #[test]
     fn generate_fragment_is_8_alphanumeric() {
@@ -1364,6 +1377,19 @@ mod tests {
         assert!(validate_entity_fragment("bad\nname").is_err());
         assert!(validate_entity_fragment("bad#name").is_err());
         assert!(validate_entity_fragment("root").is_err());
+    }
+
+    #[test]
+    fn apply_allowed_hosts_empty_leaves_none() {
+        let manifest = apply_allowed_hosts(Manifest::new(std::iter::empty::<Wasm>()), &[]);
+        assert!(manifest.allowed_hosts.is_none());
+    }
+
+    #[test]
+    fn apply_allowed_hosts_sets_manifest_allowlist() {
+        let hosts = vec!["api.example.com".to_string(), "*.internal.test".to_string()];
+        let manifest = apply_allowed_hosts(Manifest::new(std::iter::empty::<Wasm>()), &hosts);
+        assert_eq!(manifest.allowed_hosts, Some(hosts));
     }
 
     #[test]

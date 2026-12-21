@@ -636,6 +636,58 @@ pub fn routing_prefix_from_attributes(
     Ok(Some(prefix.to_string()))
 }
 
+/// Validate and normalise `attributes.allowed_hosts` from one attribute map.
+///
+/// Entity-only by design: callers pass `entity.attributes` and must not merge
+/// kind attributes. Kind attributes are shared across every instance of a
+/// kind, and kind upsert is gated only by `CAP_CRUD`; a per-entity HTTP
+/// allowlist must be authorised at entity level instead.
+///
+/// Returns `Ok(vec![])` when the attribute is absent (deny all). Otherwise the
+/// value must be a JSON array of strings. Entries are trimmed and
+/// lower-case-normalised — Extism matches `url::Url::host_str()`, which is
+/// lower-case for domains, using case-sensitive `glob::Pattern` matching.
+/// Each entry must be a bare host name or Extism glob pattern using only
+/// ASCII alphanumeric characters plus `.`, `-`, `_`, and `*`; URLs, ports,
+/// paths, whitespace, and the bare wildcard `"*"` are rejected. Duplicates
+/// are removed while preserving order.
+pub fn allowed_hosts_from_attributes(
+    attributes: &BTreeMap<String, serde_json::Value>,
+) -> anyhow::Result<Vec<String>> {
+    let Some(value) = attributes.get("allowed_hosts") else {
+        return Ok(Vec::new());
+    };
+    let Some(items) = value.as_array() else {
+        anyhow::bail!("attribute 'allowed_hosts' must be an array of host patterns");
+    };
+    let mut hosts = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let Some(raw) = item.as_str() else {
+            anyhow::bail!("attribute 'allowed_hosts[{index}]' must be a string");
+        };
+        let host = raw.trim().to_ascii_lowercase();
+        if host.is_empty() {
+            anyhow::bail!("attribute 'allowed_hosts[{index}]' must not be empty");
+        }
+        if host == "*" {
+            anyhow::bail!("attribute 'allowed_hosts[{index}]' must not be the bare wildcard '*'");
+        }
+        if let Some(bad) = host
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '*')))
+        {
+            anyhow::bail!(
+                "attribute 'allowed_hosts[{index}]' value '{host}' contains invalid character \
+                 '{bad}': use bare host names or glob patterns, not URLs, ports, paths or whitespace"
+            );
+        }
+        if !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    Ok(hosts)
+}
+
 /// Resolve the effective routing prefix for an entity, if any.
 ///
 /// A kind or entity may declare `attributes.routing` as a non-empty string;
@@ -787,8 +839,9 @@ pub struct SetBehaviourRequest {
 #[cfg(test)]
 mod tests {
     use super::{
-        effective_attribute, is_genesis_entity, resolve_kind_extends, routing_prefix_for,
-        EntityNode, Evaluator, IpldLink, KindNode, KindTree, RuntimeManifest,
+        allowed_hosts_from_attributes, effective_attribute, is_genesis_entity,
+        resolve_kind_extends, routing_prefix_for, EntityNode, Evaluator, IpldLink, KindNode,
+        KindTree, RuntimeManifest,
     };
     use std::collections::BTreeMap;
 
@@ -942,6 +995,73 @@ mod tests {
         let kind = plain_kind_node();
         let entity = plain_entity_node();
         assert_eq!(effective_attribute(&kind, &entity, "genesis"), None);
+    }
+
+    fn host_attrs(value: serde_json::Value) -> BTreeMap<String, serde_json::Value> {
+        let mut attributes = BTreeMap::new();
+        attributes.insert("allowed_hosts".to_string(), value);
+        attributes
+    }
+
+    #[test]
+    fn allowed_hosts_absent_is_empty() {
+        assert_eq!(
+            allowed_hosts_from_attributes(&BTreeMap::new()).expect("no allowed hosts"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn allowed_hosts_normalise_and_dedupe() {
+        let attributes = host_attrs(serde_json::json!([
+            " Example.COM ",
+            "example.com",
+            "API.Example.com",
+            "*.Example.COM"
+        ]));
+        assert_eq!(
+            allowed_hosts_from_attributes(&attributes).expect("valid allowed hosts"),
+            vec![
+                "example.com".to_string(),
+                "api.example.com".to_string(),
+                "*.example.com".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn allowed_hosts_allows_glob_patterns() {
+        let attributes = host_attrs(serde_json::json!(["*.example.com"]));
+        assert_eq!(
+            allowed_hosts_from_attributes(&attributes).expect("valid glob pattern"),
+            vec!["*.example.com".to_string()]
+        );
+    }
+
+    #[test]
+    fn allowed_hosts_rejects_invalid_values() {
+        for value in [
+            serde_json::json!("example.com"),
+            serde_json::Value::Null,
+            serde_json::json!({"host": "example.com"}),
+            serde_json::json!([42]),
+            serde_json::json!([""]),
+            serde_json::json!(["   "]),
+            serde_json::json!(["https://example.com"]),
+            serde_json::json!(["example.com/path"]),
+            serde_json::json!(["example.com:443"]),
+            serde_json::json!(["example.com?x=1"]),
+            serde_json::json!(["example.com#frag"]),
+            serde_json::json!(["user@example.com"]),
+            serde_json::json!(["*"]),
+            serde_json::json!(["exa mple.com"]),
+        ] {
+            let attributes = host_attrs(value.clone());
+            assert!(
+                allowed_hosts_from_attributes(&attributes).is_err(),
+                "allowed_hosts value {value} should be rejected"
+            );
+        }
     }
 
     #[test]

@@ -81,12 +81,28 @@ A minimal status HTTP server runs on `127.0.0.1:5003` (configurable).
   its runtime conveniences: the entity contract is two byte-oriented exports
   (`on_message` and `on_signal`) plus opt-in host functions, and official PDKs
   let ordinary users write their own kinds in Rust, Python, Go,
-  JavaScript/TypeScript, C/C++, Zig, Java, and other languages. Extism's HTTP
-  client, variable store, and manifest URL/filesystem registries are unused,
-  so its default features are disabled in `Cargo.toml`. Replacing Extism with
-  a bespoke ABI would move that work onto plugin authors and require this
-  project to invent, document, and maintain its own PDKs. Do not remove
-  Extism without a concrete plugin-ecosystem migration plan.
+  JavaScript/TypeScript, C/C++, Zig, Java, and other languages. Its manifest
+  URL/filesystem registry and variable store are unused: Wasm bytes are loaded
+  directly via `Wasm::data`, and every host function is provided here. The
+  `http` Cargo feature is enabled only so per-entity `Manifest.allowed_hosts`
+  can permit Extism's built-in HTTP client; `register-http` and
+  `register-filesystem` stay off, and there is no custom `ma_http` host
+  function. Replacing Extism with a bespoke ABI would move that work onto
+  plugin authors and require this project to invent, document, and maintain
+  its own PDKs. Do not remove Extism without a concrete plugin-ecosystem
+  migration plan.
+- **Per-entity HTTP allowlist (`attributes.allowed_hosts`).** Entity-only by
+  design: callers pass `entity.attributes` and never merge kind attributes,
+  because kind attributes are shared across instances and kind upsert is only
+  `CAP_CRUD` gated. The value is a JSON array of bare host names or Extism glob
+  patterns (e.g. `api.example.com`, `*.example.com`), trimmed,
+  lower-case-normalised, deduplicated in order, and restricted to ASCII
+  alphanumerics plus `.`, `-`, `_`, `*`. Reject the bare wildcard `"*"`, URLs,
+  ports, paths, whitespace, and query/fragment/userinfo. Absent or empty denies
+  all (`Manifest.allowed_hosts` stays `None`). Valid values map to Extism's
+  `Manifest.allowed_hosts`, matched against `url::Url::host_str()` only, via the
+  built-in HTTP client enabled by the `http` Cargo feature — no custom host
+  function.
 - **ACL groups via the manifest `grp` registry.** Groups in `AclMap`s use the
   flat `+<name>` principal syntax (e.g. `+gurus`, `+owners`) — no nested path,
   no `#fragment`. `<name>` is looked up directly in `manifest.grp` (CRUD-

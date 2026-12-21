@@ -443,6 +443,31 @@ Scheduled dispatch resolves a routed target to the owning host while keeping
 the target fragment in `msg.to`. Correlated replies to `#scheduler` are treated
 as acknowledgements and logged on error, never as schedule registrations.
 
+### Per-entity HTTP allowlist (`allowed_hosts` attribute)
+
+An entity may declare the host allowlist for Extism's built-in HTTP client in
+its own attributes:
+
+```yaml
+attributes:
+  allowed_hosts:
+    - api.example.com
+    - "*.internal.test"
+```
+
+The attribute is **entity-only**; kind attributes are never merged, because
+kind attributes are shared across instances and kind upsert is only `CAP_CRUD`
+gated. Entries must be bare host names or Extism glob patterns: trimmed and
+lower-case-normalised, deduplicated in order, and limited to ASCII
+alphanumerics plus `.`, `-`, `_`, and `*`. Empty entries, whitespace, the bare
+wildcard `"*"`, URLs, ports, paths, queries, fragments, and userinfo are
+rejected at entity CRUD upsert and plugin load. An absent or empty list denies
+all HTTP access (`Manifest.allowed_hosts` stays `None`).
+
+Extism matches `allowed_hosts` against `url::Url::host_str()` only (host, no
+scheme or port) using its `http` Cargo feature; there is no custom `ma_http`
+host function. Native entities are unaffected.
+
 ### Management CRUD — path protocol
 
 Send a CBOR `application/vnd.ma.crud.request` message to the **bare** runtime
