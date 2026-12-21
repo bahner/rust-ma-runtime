@@ -391,6 +391,25 @@ async fn resolve_wasm_and_behaviour(
     Ok((wasm_cid, wasm_bytes, entity_behaviour_cid, behaviour_text))
 }
 
+/// Check that a kind can be loaded through the Wasm path.
+fn validate_wasm_evaluator(fragment: &str, kind_node: &KindNode) -> Result<()> {
+    // Native entities must be registered via new_native(), not load().
+    if kind_node.kind_type == Evaluator::Native {
+        return Err(anyhow!(
+            "entity '{fragment}' has kind type 'native': use EntityPlugin::new_native() instead of load()"
+        ));
+    }
+
+    // Only Extism is supported beyond this point.
+    if kind_node.kind_type != Evaluator::Extism {
+        return Err(anyhow!(
+            "unsupported kind type {:?} for '{fragment}'",
+            kind_node.kind_type
+        ));
+    }
+    Ok(())
+}
+
 impl EntityPlugin {
     /// Create a native entity plugin backed by a compiled-in Rust closure.
     ///
@@ -490,21 +509,7 @@ impl EntityPlugin {
         let wasi = kind_node.wasi();
         let routing = crate::entity::routing_prefix_for(kind_node, node)?;
 
-        // Native entities must be registered via new_native(), not load().
-        if kind_node.kind_type == Evaluator::Native {
-            return Err(anyhow!(
-                "entity '{fragment}' has kind type 'native': use EntityPlugin::new_native() instead of load()"
-            ));
-        }
-
-        // Only Extism is supported beyond this point.
-        if kind_node.kind_type != Evaluator::Extism {
-            return Err(anyhow!(
-                "unsupported kind type {:?} for '{fragment}'",
-                kind_node.kind_type
-            ));
-        }
-
+        validate_wasm_evaluator(&fragment, kind_node)?;
         let allowed_hosts = crate::entity::allowed_hosts_from_attributes(&node.attributes)?;
 
         let (wasm_cid, wasm_bytes, entity_behaviour_cid, behaviour_text) =
